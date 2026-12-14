@@ -2,9 +2,9 @@ package com.ecommerce.payment.config;
 
 import com.ecommerce.common.web.ApiError;
 import com.ecommerce.common.web.CorrelationIdFilter;
-import com.ecommerce.payment.domain.GatewayUnavailableException;
 import com.ecommerce.payment.domain.IllegalPaymentTransitionException;
 import com.ecommerce.payment.domain.PaymentDeclinedException;
+import com.ecommerce.payment.gateway.GatewayUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
