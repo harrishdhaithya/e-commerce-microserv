@@ -27,22 +27,26 @@ flowchart TD
         CAT["catalog-service :8082<br/>products · categories"]
         CART["cart-service :8084<br/>carts · line items"]
         INV["inventory-service :8083<br/>stock · reservations"]
+        PAY["payment-service :8086<br/>authorize · capture · void"]
 
         CUSTDB[("H2<br/>customer")]
         CATDB[("H2<br/>catalog")]
         CARTDB[("H2<br/>cart")]
         INVDB[("H2<br/>inventory")]
+        PAYDB[("H2<br/>payment")]
 
         CUST --- CUSTDB
         CAT --- CATDB
         CART --- CARTDB
         INV --- INVDB
+        PAY --- PAYDB
     end
 
     VALID -->|"/api/customers/**"| CUST
     VALID -->|"/api/products · /api/categories"| CAT
     VALID -->|"/api/cart/**"| CART
     VALID -->|"/api/stock/**"| INV
+    VALID -->|"GET /api/payments/**<br/>writes not routed"| PAY
 
     CART -->|"product name + price<br/>synchronous · 2s timeout"| CAT
 
@@ -50,18 +54,20 @@ flowchart TD
 
     subgraph planned["Planned — Phase 2 / 3"]
         ORD["order-service :8085<br/>orders · saga orchestration"]
-        PAY["payment-service :8086<br/>simulated gateway"]
         NOTIF["notification-service :8087"]
         KAFKA{{"Kafka"}}
 
         ORD -.->|"transactional outbox"| KAFKA
         KAFKA -.->|"StockReserved · PaymentAuthorized"| ORD
-        KAFKA -.-> INV
-        KAFKA -.-> PAY
         KAFKA -.-> NOTIF
     end
 
+    KAFKA -.-> INV
+    KAFKA -.->|"Phase 3 replaces the<br/>synchronous call below"| PAY
+
     VALID -.->|"/api/orders"| ORD
+    ORD -.->|"Phase 2: synchronous<br/>reserve, then authorize"| INV
+    ORD -.-> PAY
 
     classDef client fill:#ddd6f3,stroke:#6b5bab,color:#16161d
     classDef service fill:#e8e2f7,stroke:#7c6bb5,color:#16161d
@@ -71,11 +77,11 @@ flowchart TD
     classDef future fill:#ececf0,stroke:#9b9ba6,color:#4a4a55,stroke-dasharray: 5 5
 
     class SHOPPER,SPA,NGINX client
-    class GW,CUST,CAT,CART,INV service
-    class CUSTDB,CATDB,CARTDB,INVDB store
+    class GW,CUST,CAT,CART,INV,PAY service
+    class CUSTDB,CATDB,CARTDB,INVDB,PAYDB store
     class KC identity
     class VALID decision
-    class ORD,PAY,NOTIF,KAFKA future
+    class ORD,NOTIF,KAFKA future
 
     style edge fill:#fffbe8,stroke:#d4c56a,color:#16161d
     style svcs fill:#f6f4fc,stroke:#9a8cc7,color:#16161d

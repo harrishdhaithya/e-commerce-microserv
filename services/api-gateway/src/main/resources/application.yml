@@ -42,6 +42,21 @@ spring:
               predicates:
                 - Path=/api/stock/**
 
+            # GET only, and that predicate is the whole point. A customer reading
+            # their own payment is legitimate browser traffic; authorize, capture and
+            # void are the checkout saga's, and a client able to call them could take
+            # money or release a hold on somebody else's order. Those three already
+            # require ADMIN, so this is defence in depth - but it means a
+            # misconfigured role cannot be exploited from a browser at all.
+            #
+            # Same reasoning as /api/reservations above, applied per method rather
+            # than per path, because reads and writes share the /api/payments prefix.
+            - id: payments
+              uri: ${PAYMENT_SERVICE_URI:http://localhost:8086}
+              predicates:
+                - Path=/api/payments/**
+                - Method=GET
+
           # Fail at startup on a malformed route rather than silently 404ing later.
           fail-on-route-definition-error: true
 

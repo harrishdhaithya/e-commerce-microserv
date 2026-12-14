@@ -35,17 +35,22 @@ Each contains responsibilities, database schema, API endpoints, and events.
 | [inventory-service](services/inventory-service.md) | 8083 | ✅ **Implemented** |
 | [cart-service](services/cart-service.md) | 8084 | ✅ **Implemented** |
 | [order-service](services/order-service.md) | 8085 | 🔵 Planned — Phase 2/3 |
-| [payment-service](services/payment-service.md) | 8086 | 🔵 Planned — Phase 2/3 |
+| [payment-service](services/payment-service.md) | 8086 | ✅ **Implemented** |
 | [notification-service](services/notification-service.md) | 8087 | 🔵 Planned — Phase 3 |
 
 ## Read this before trusting a document
 
-**Five services exist today** — `api-gateway`, `catalog-service`,
-`customer-service`, `cart-service` and `inventory-service`. Their documents describe
-code that runs, with schema, routes and endpoints taken from the actual migrations,
-configuration and controllers.
+**Six services exist today** — `api-gateway`, `catalog-service`,
+`customer-service`, `cart-service`, `inventory-service` and `payment-service`. Their
+documents describe code that runs, with schema, routes and endpoints taken from the
+actual migrations, configuration and controllers.
 
-The other three are **design specifications**, not descriptions of working software.
+`payment-service` additionally records where it **departs** from what its own
+specification demanded, and why — the amount cannot be re-derived from the order
+without a circular call, and refunds are cut. An as-built document that quietly
+dropped those would be worse than one that never claimed them.
+
+The other two are **design specifications**, not descriptions of working software.
 Every one carries a banner saying so. Their schemas and endpoints are proposals that
 will change once they meet real code — which is normal and fine, as long as nobody
 mistakes them for as-built documentation. Each planned document ends with a

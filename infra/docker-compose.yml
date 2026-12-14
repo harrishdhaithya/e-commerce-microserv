@@ -261,6 +261,30 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  payment-service:
+    build:
+      context: ..
+      dockerfile: services/payment-service/Dockerfile
+    container_name: ecommerce-payment
+    ports:
+      - "8086:8086"
+    volumes:
+      - payment-data:/app/data
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ecommerce
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8086/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
   api-gateway:
     build:
       context: ..
@@ -275,6 +299,7 @@ services:
       CUSTOMER_SERVICE_URI: http://customer-service:8081
       CART_SERVICE_URI: http://cart-service:8084
       INVENTORY_SERVICE_URI: http://inventory-service:8083
+      PAYMENT_SERVICE_URI: http://payment-service:8086
       KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ecommerce
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
     depends_on:
@@ -287,6 +312,8 @@ services:
       cart-service:
         condition: service_started
       inventory-service:
+        condition: service_started
+      payment-service:
         condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
@@ -329,3 +356,4 @@ volumes:
   cart-data:
   catalog-data:
   customer-data:
+  payment-data:

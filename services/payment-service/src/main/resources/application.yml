@@ -1,0 +1,60 @@
+spring:
+  application:
+    name: payment-service
+
+  profiles:
+    default: dev
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  datasource:
+    hikari:
+      maximum-pool-size: 5
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Two settings, not one. The browser gets its token from localhost:8180 so
+          # every token's `iss` says localhost:8180, but inside a container localhost
+          # is that container - so the keys must be fetched from keycloak:8080.
+          # Collapsing these into a single issuer-uri is the classic route to an
+          # opaque 401 invalid_token.
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/ecommerce}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/ecommerce/protocol/openid-connect/certs}
+
+server:
+  port: 8086
+
+payment:
+  # Artificial gateway latency. Zero by default so the suite stays in milliseconds;
+  # raise it to exercise timeouts and, in Phase 3, circuit breakers.
+  gateway-delay: 0s
+  # A closed set. An order priced in one currency and authorized in another is a
+  # silent, expensive bug, and a 400 beats a reconciliation mystery.
+  supported-currencies: USD,EUR,GBP
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{correlationId:-no-correlation-id}] %logger{36} - %msg%n"
