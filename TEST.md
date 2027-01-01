@@ -14,6 +14,18 @@ working guide. Read it before writing or reviewing a test.
 
 Use the lowest level that can fail for the reason you care about.
 
+## Who writes what
+
+| Tests | Author | When |
+|---|---|---|
+| Acceptance (`services/<name>/src/test/java/.../acceptance/`) and end-to-end (`e2e/`) | `test-writer`, from the brief | Before the code |
+| Unit tests, component specs, and integration tests of internals | The builder | With the code |
+
+A developer who misunderstands a requirement puts the same misunderstanding in the test, and
+it passes. `CartControllerTest` did this: its mocked catalog returned "no such product" in a
+way the real client never could, so the broken path looked tested. Builders never edit the
+first row's files; they dispute them.
+
 ## Rules for every test
 
 - Name the behaviour: `anonymousCartsAreIsolatedByToken`, not `testCart2`.
@@ -41,7 +53,8 @@ Start from `CartControllerTest` or `PaymentApiTest`.
   from the schema fails at startup.
 - Authenticate with the `jwt()` post-processor. Use `jwk-set-uri`, never `issuer-uri`:
   the suite must pass with Keycloak stopped.
-- Replace other services with `@MockitoBean` on the client class. Separately test the
+- Replace other services with `@MockitoBean` on the client class only when the client itself
+  is not what the slice changes. Take stub bodies from the real service's DTOs. Separately test the
   client itself against a stub HTTP server: success, not found, error and timeout.
 - Each endpoint needs: success, validation failure, no token (unless public), wrong
   role, and another customer's data.
@@ -67,7 +80,7 @@ See `PaymentConcurrencyTest`. A real race needs all three of these:
 
 ## Verify by breaking
 
-Whoever writes a test for a safety mechanism also proves that it works:
+Whoever builds a safety mechanism also proves that a test catches its absence:
 
 1. Remove the mechanism: `@Version`, `@EnableRetry`, a unique constraint, an
    idempotency check, `@PreAuthorize`.

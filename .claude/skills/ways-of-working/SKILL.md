@@ -14,6 +14,7 @@ This applies to the main session and every agent. If it conflicts with `CLAUDE.m
 |---|---|
 | Scope, approval, commits | The user |
 | Contracts, shared files, settling disputes | Main session |
+| What proves the slice works | `test-writer`, from the brief |
 | How to implement within the brief | The builder |
 | Whether the work meets the rules | `convention-reviewer` |
 
@@ -59,6 +60,8 @@ Never claim a result you did not see. "Not run" is an acceptable answer.
 - The builder answers every `MUST-FIX` with `FIXED` or `DISPUTED`, giving evidence such as
   a test, the code or a rule.
 - The reviewer withdraws the finding or keeps it, with a reason.
+- A builder may dispute a `test-writer` test but never edit it. The brief decides which of
+  them is wrong; if the brief is unclear, the main session settles it there first.
 - If they still disagree, the main session decides and records why in the brief. It goes
   to the user if it changes the approved scope or contract.
 

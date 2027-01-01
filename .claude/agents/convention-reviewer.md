@@ -28,7 +28,8 @@ enough surrounding code to judge it. Do not trust the builder's summary.
    defect, because its fragility is the point.
 6. **Tests**: would each one fail if the behaviour broke? Does each safety mechanism
    have a test whose javadoc records that it was verified by breaking it? Is the
-   slice's E2E test present?
+   slice's E2E test present? Do stub responses match the real services' DTOs? Did any
+   builder change `acceptance/` or `e2e/`?
 7. **Docs**: schema matches the migration, test counts match the surefire reports.
 
 ## Report

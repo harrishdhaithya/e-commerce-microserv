@@ -16,8 +16,9 @@ and `features/account` code. Match their structure and idiom.
 
 ## Scope
 
-- Work only in `frontend/`, and in `e2e/` when the brief makes you the owner of the
-  slice's end-to-end test.
+- Work only in `frontend/`.
+- **Never edit `e2e/`.** `test-writer` wrote those journeys from the brief. If one
+  contradicts the brief, report it as `DISPUTED` with evidence.
 - Build against the contract in the brief. If the backend differs from it, report the
   mismatch; do not work around it in the client.
 - All calls go through the gateway under `/api`. Never call a service port directly.

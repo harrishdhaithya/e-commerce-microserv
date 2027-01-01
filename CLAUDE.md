@@ -210,8 +210,9 @@ gateway routes, `common/`), because parallel builders would collide there.
 
 | Agent | Job |
 |---|---|
-| `service-builder` | One backend slice in one service, with its tests and doc |
-| `frontend-builder` | One Angular slice, with its tests |
+| `test-writer` | A slice's acceptance and E2E tests, from the brief, before the code |
+| `service-builder` | One backend slice in one service, with unit tests and doc |
+| `frontend-builder` | One Angular slice, with component specs |
 | `convention-reviewer` | Reviews the diff against this file and `TEST.md`; never edits |
 | `cicd-engineer` | Jenkins pipeline and Kubernetes manifests; end of development only |
 
@@ -222,8 +223,8 @@ Each slice goes through three skills in `.claude/skills/`, which hold the detail
 
 1. **`/slice-brief <what>`** writes the scope, contract and acceptance tests to
    `docs/briefs/`. **The user approves it before any code is written.**
-2. **`/slice-build <brief>`** gets every agent's agreement, then runs the builders,
-   `convention-reviewer` and the fixes.
+2. **`/slice-build <brief>`** gets every agent's agreement, then runs `test-writer`, the
+   builders, `convention-reviewer` and the fixes, in that order.
 3. **`/slice-verify <brief>`** runs the full suites and the E2E test on the live stack,
    updates the docs, and presents the diff. Commit only when the user asks.
 

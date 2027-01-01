@@ -23,7 +23,7 @@ If that is empty, use the brief most recently built.
    `CLAUDE.md`, and the phase status in `PLAN.md` and `CLAUDE.md`.
 7. **Stop only the containers you started.**
 
-If something fails, send it to the builder that owns it, then repeat the affected checks.
+If something fails, send it to the agent that owns it, then repeat the affected checks.
 Never weaken or skip a test to pass.
 
 Finish with a verdict, **done** or **not done**, a table of each acceptance test and its

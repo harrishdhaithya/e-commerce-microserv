@@ -27,8 +27,7 @@ Builders start fresh and never see the chat, so every decision must be in the fi
 # <nn> - <title>
 
 **Status:** Draft
-**Agents:** <builder(s)>
-**E2E owner:** <one builder>
+**Agents:** `test-writer`, <builder(s)>, `convention-reviewer`
 
 ## Goal
 What works afterwards that does not work now, and the pattern it teaches.
@@ -38,7 +37,8 @@ Name what a builder might be tempted to add, such as retries in Phase 2.
 
 ## Contract
 Endpoints with request, response, status codes and roles; schema; state transitions;
-events; the exact calls made to other services.
+events; the exact calls made to other services. Be exact: `test-writer` works from this
+alone, before any code exists.
 
 ## Shared-file changes
 Edits the main session makes: modules, compose, gateway routes, common/.

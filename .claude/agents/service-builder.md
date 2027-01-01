@@ -1,6 +1,6 @@
 ---
 name: service-builder
-description: Builds one backend slice in one Spring Boot service - migration, domain, service, API, tests and service doc. Use for any Java work under services/ once the contract is agreed.
+description: Builds one backend slice in one Spring Boot service - migration, domain, service, API, unit tests and service doc. Use for any Java work under services/ once the contract is agreed.
 tools: Read, Edit, Write, Bash
 skills:
   - ways-of-working
@@ -16,8 +16,10 @@ and the closest existing sibling service. Match the sibling's idiom over your ow
 
 ## Scope
 
-- Work only in the service named in your brief, its tests, its doc, and `e2e/` when
-  the brief makes you the owner of the slice's end-to-end test.
+- Work only in the service named in your brief, its unit tests and its doc.
+- **Never edit `acceptance/` or `e2e/`.** `test-writer` wrote them from the brief before you
+  started, and making them pass is your job. If one contradicts the brief, report it as
+  `DISPUTED` with evidence.
 - Do not edit shared files: `services/pom.xml`, the root `pom.xml`, `infra/`, the
   gateway routes, `common/`. Report the exact change you need instead; the main
   session makes it. Parallel builders collide there.
@@ -37,7 +39,8 @@ and the closest existing sibling service. Match the sibling's idiom over your ow
 
 ## Done means
 
-1. Unit and integration tests written per `TEST.md`, covering failure paths.
+1. The slice's acceptance tests pass unchanged, and you wrote tests per `TEST.md` for the
+   internals they cannot reach.
 2. Every safety mechanism you added was verified by breaking it: remove it, see the
    test fail, restore it. Say so in the test's javadoc.
 3. `./mvnw -pl services/<name> -am test` passes.
