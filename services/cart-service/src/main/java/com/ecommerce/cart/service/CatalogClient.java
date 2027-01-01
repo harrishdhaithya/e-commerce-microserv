@@ -3,12 +3,15 @@ package com.ecommerce.cart.service;
 import com.ecommerce.cart.config.CartProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.http.client.ClientHttpRequestFactorySettings.Redirects;
 import org.springframework.boot.web.client.RestTemplateBuilder;
-import org.springframework.http.HttpStatusCode;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse;
 import org.springframework.web.client.RestClientException;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.Optional;
 
@@ -26,9 +29,10 @@ import java.util.Optional;
  *   <li><strong>A timeout on every call.</strong> An untimed call is how one slow
  *       service exhausts another's threads and takes the whole platform down with it.
  *       Configured via {@code cart.catalog-timeout}, default 2s.</li>
- *   <li><strong>Distinguish "no such product" from "catalog is down".</strong> A 404
- *       is a client error the shopper caused; anything else is an outage, and
- *       reporting the two identically makes both undiagnosable.</li>
+ *   <li><strong>Distinguish "not for sale" from "no answer".</strong> Only a 404 or an
+ *       explicit {@code active: false} means a product cannot be bought. Anything else
+ *       that is not a complete product is an outage, and reporting the two identically
+ *       makes both undiagnosable.</li>
  * </ul>
  *
  * <p>A circuit breaker belongs here too, and arrives with Resilience4j in Phase 3.
@@ -48,45 +52,88 @@ public class CatalogClient {
                 .requestFactory(builder
                         .connectTimeout(properties.catalogTimeout())
                         .readTimeout(properties.catalogTimeout())
+                        // A followed redirect would hide the 3xx behind whatever
+                        // answered at the other end.
+                        .redirects(Redirects.DONT_FOLLOW)
                         .buildRequestFactory())
                 .build();
     }
 
     /**
-     * Fetches a product, or empty if the catalog says it does not exist.
+     * Fetches a product, or empty if it is not for sale: the catalog does not know it, or
+     * has discontinued it. Neither can be bought, so callers need not tell them apart.
      *
-     * @throws CatalogUnavailableException if the catalog could not be reached, which
-     *                                    is a different problem from a missing product
+     * @throws CatalogUnavailableException if the catalog gave no usable answer, which is a
+     *                                    different problem from a product not for sale
      */
     public Optional<CatalogProduct> findProduct(String productId) {
         try {
-            CatalogProduct product = restClient.get()
+            // exchange, not retrieve: the status has to be judged before the body is read.
+            // Reading a 404's ApiError as a product yields one whose fields are all null.
+            return restClient.get()
                     .uri("/api/products/{id}", productId)
-                    .retrieve()
-                    // 404 means the product is gone - a normal answer, not a fault.
-                    .onStatus(HttpStatusCode::is4xxClientError, (request, response) -> {
-                        // Swallow so the body below returns null rather than throwing.
-                    })
-                    .body(CatalogProduct.class);
-
-            return Optional.ofNullable(product);
+                    .exchange((request, response) -> read(productId, response));
         } catch (RestClientException e) {
-            // Timeout, connection refused, unparseable response: the catalog is not
-            // answering. Never report this as "product not found".
-            log.warn("catalog-service unreachable while fetching product {}: {}",
-                    productId, e.getMessage());
-            throw new CatalogUnavailableException(
-                    "Could not reach the product catalog. Please try again.", e);
+            // Timeout, connection refused, unreadable body: the catalog is not answering.
+            // Never report this as "product not found".
+            throw unavailable(productId, e.getMessage(), e);
         }
     }
 
+    private static Optional<CatalogProduct> read(String productId,
+                                                 ConvertibleClientHttpResponse response)
+            throws IOException {
+        int status = response.getStatusCode().value();
+        if (status == HttpStatus.NOT_FOUND.value()) {
+            return Optional.empty();
+        }
+        if (status != HttpStatus.OK.value()) {
+            throw unavailable(productId, "status " + status, null);
+        }
+
+        ProductAnswer answer = response.bodyTo(ProductAnswer.class);
+        if (answer == null || !answer.isComplete()) {
+            throw unavailable(productId, "incomplete body", null);
+        }
+        return answer.active() ? Optional.of(answer.toProduct()) : Optional.empty();
+    }
+
+    private static CatalogUnavailableException unavailable(String productId, String reason,
+                                                           Throwable cause) {
+        log.warn("No usable answer from catalog-service for product {}: {}", productId, reason);
+        return new CatalogUnavailableException(
+                "Could not reach the product catalog. Please try again.", cause);
+    }
+
     /**
-     * The slice of a product this service needs.
+     * The catalog's answer as it arrives, before anything in it is trusted.
      *
-     * <p>Mirrors catalog-service's {@code ProductResponse} but only the fields used
-     * here. Ignoring the rest means a field added there does not break deserialization
-     * - Jackson's default is to fail on unknown properties, but Boot disables that.
+     * <p>Mirrors catalog-service's {@code ProductResponse} but only the fields used here.
+     * Spring's JSON converter ignores the rest, so a field added there breaks nothing.
+     *
+     * @param active boxed on purpose. A catalog that predates the field leaves it out, and
+     *               a primitive would read that as {@code false}: every product in the
+     *               store would look discontinued
      */
+    private record ProductAnswer(
+            String id,
+            String sku,
+            String name,
+            BigDecimal price,
+            String imageUrl,
+            Boolean active) {
+
+        /** Jackson fills a missing field with null, which would surface later as another bug. */
+        boolean isComplete() {
+            return id != null && price != null && active != null;
+        }
+
+        CatalogProduct toProduct() {
+            return new CatalogProduct(id, sku, name, price, imageUrl);
+        }
+    }
+
+    /** A product that is for sale, with the fields a cart line copies. */
     public record CatalogProduct(
             String id,
             String sku,
@@ -95,7 +142,7 @@ public class CatalogClient {
             String imageUrl) {
     }
 
-    /** The catalog could not be reached. Distinct from a product not existing. */
+    /** The catalog gave no usable answer. Distinct from a product not being for sale. */
     public static class CatalogUnavailableException extends RuntimeException {
         public CatalogUnavailableException(String message, Throwable cause) {
             super(message, cause);

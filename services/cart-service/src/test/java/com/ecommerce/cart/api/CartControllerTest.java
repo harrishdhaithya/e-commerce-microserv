@@ -33,9 +33,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Cart endpoints, with catalog-service mocked.
  *
  * <p>Mocked rather than stubbed over HTTP because the interesting behaviour is
- * cart-side: ownership, merging, and how a changed price is reported. Whether the
- * catalog answers correctly is its own suite's job. The Phase 5 contract tests are
- * what will pin the boundary between the two.
+ * cart-side: ownership, merging, and how a changed price is reported. A mock only
+ * proves what its author believed about the other side, so what the real client makes of
+ * each catalog answer is tested over HTTP, in {@code CatalogClientTest} and
+ * {@code UnavailableProductAcceptanceTest}.
  */
 @SpringBootTest
 @AutoConfigureMockMvc

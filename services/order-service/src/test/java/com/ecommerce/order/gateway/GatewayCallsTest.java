@@ -71,8 +71,8 @@ class GatewayCallsTest extends GatewayTestBase {
     }
 
     /**
-     * The agreed contract, not today's behaviour: cart-service currently fails with a 500
-     * when the catalog no longer has a product. See the service doc.
+     * An issue is an answer, not a failure: cart-service reports a product that is missing
+     * or discontinued as {@code UNAVAILABLE}, and keeps its line in the cart.
      */
     @Test
     void aCartThatChangedComesBackWithItsIssues() {

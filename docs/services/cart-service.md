@@ -209,6 +209,10 @@ Two details that matter:
   scale-sensitive, so `179.00` and `179.0000` would compare unequal and report a
   phantom price change on every validate.
 
+A product that is missing or discontinued is reported as `UNAVAILABLE`, with null prices.
+**Its line stays in the cart**, and every later validation reports it again until the shopper
+removes it or the product goes back on sale. The shopper decides, not the service.
+
 `INSUFFICIENT_STOCK` is **not** implemented — it needs inventory-service. The `Issue.Type`
 enum currently has `PRICE_CHANGED` and `UNAVAILABLE` only.
 
@@ -232,33 +236,57 @@ Three cases, and the middle one is the optimisation worth noticing:
 |---|---|
 | `400` | Quantity outside 0–99, or neither a token nor an `X-Cart-Token` supplied |
 | `401` | `/api/cart/merge` without a token |
-| `404` | Product unknown to catalog-service, or no such line in the cart |
+| `404` | Product missing or discontinued in catalog-service, or no such line in the cart |
 | `409` | Cart already `CHECKED_OUT`; or a concurrent modification lost the `@Version` lock |
-| `500` | **catalog-service unreachable** — see below |
+| `500` | **catalog-service gave no usable answer** — see below |
 
-**A catalog outage is not a missing product.** `CatalogClient` throws
-`CatalogUnavailableException` on a timeout or connection failure, distinct from the
-empty `Optional` that means "no such product". Reporting the two identically would
-make both undiagnosable, so one is a `500` and the other a `404`. There is a test
-pinning it.
+**A catalog outage is not a missing product.** Reporting the two identically would make
+both undiagnosable, so `CatalogClient.findProduct` keeps them apart:
+
+| Catalog answers | Result | Add | Validate |
+|---|---|---|---|
+| `200`, `active: true` | The product | `200` | `200` |
+| `200`, `active: false` | Empty: not for sale | `404` | `UNAVAILABLE` |
+| `404` | Empty: not for sale | `404` | `UNAVAILABLE` |
+| Any other status, a timeout, or no connection | `CatalogUnavailableException` | `500` | `500` |
+| `200` with an unreadable body, or without `id`, `price` or `active` | `CatalogUnavailableException` | `500` | `500` |
+
+- **Missing and discontinued look the same.** Neither can be bought.
+- **A missing `active` is not `false`.** An older catalog does not send the field, and reading
+  that as `false` would make every product look discontinued. The cart answers `500` instead,
+  so **deploy catalog-service before cart-service**.
+- **Redirects are not followed.** The catalog never sends one, and following it would hide
+  the `3xx` behind whatever answered at the other end.
 
 Every call to catalog-service carries a timeout (`cart.catalog-timeout`, default 2s).
 An untimed call is how one slow service exhausts another's threads. A circuit breaker
 belongs here too and arrives with Resilience4j in Phase 3.
 
+### Known gaps
+
+- **A malformed product id gives the shopper a `500`.** The catalog answers a non-UUID id
+  with a `500`, which the cart cannot tell from an outage. The fix belongs in the catalog's
+  error handling.
+- **A product withdrawn after validation can still be bought.** No check beforehand can
+  prevent that; it belongs to checkout.
+
 ## Tests
 
-31 tests, about 4 seconds.
+103 tests, about 10 seconds.
 
 | Class | Covers |
 |---|---|
 | `CartServiceApplicationTests` (1) | Context loads; migration runs; mappings validate |
 | `CartTest` (10) | Aggregate rules with no Spring — line merging, snapshot precedence, totals, merge semantics, abandoned vs. expired |
 | `CartControllerTest` (20) | Anonymous access, cart isolation by token and by `sub`, token beating a stale header, price coming from the catalog rather than the request, merge in all three cases, validate reporting changes, and a catalog outage not masquerading as a 404 |
+| `CatalogClientTest` (15) | The real client against a stub HTTP server, without Spring: each kind of answer, redirects not followed, a body that stalls partway |
+| `UnavailableProductAcceptanceTest` (55) | Missing and discontinued products through the endpoints, and every answer that must count as an outage |
+| `CatalogTimeoutAcceptanceTest` (2) | A catalog that answers too late |
 
-`CatalogClient` is a `@MockitoBean` in the controller tests: the interesting behaviour
-is cart-side, and whether the catalog answers correctly is its own suite's job. The
-Phase 5 contract tests are what will pin that boundary.
+`CatalogClient` is a `@MockitoBean` in `CartControllerTest` only, where the interesting
+behaviour is cart-side. The mock once hid two bugs: it returned "no such product" in a way
+the real client never could, so a missing product looked handled while it really ended in a
+`500`. The last three classes use the real client for that reason.
 
 ## Events
 

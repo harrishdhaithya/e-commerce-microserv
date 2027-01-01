@@ -24,9 +24,10 @@ value — it is what makes the work explainable later.
 ## Build and test
 
 ```bash
-./mvnw test                                # backend, 587 tests, ~60s
+./mvnw test                                # backend, 663 tests, ~60s
 ./mvnw -pl services/<name> -am test        # one module and its dependencies
 cd frontend && npm test -- --watch=false   # frontend, 15 tests, ~1s
+cd e2e && npm ci && npx playwright test         # end to end, needs the stack up
 ```
 
 Java 21, Maven 3.9.12 via the committed wrapper (always `./mvnw`, never a system

@@ -1,6 +1,6 @@
 # 02 - order-service: calls to cart, customer, inventory and payment
 
-**Status:** Done, except that the service login's `ADMIN` role is unverified against a real Keycloak
+**Status:** Done. The service login's `ADMIN` role was confirmed on a real Keycloak during slice 03
 **Version:** 2 - see Kickoff
 **Agents:** `service-builder`, `convention-reviewer`
 **E2E owner:** none for this slice - approved by the user, see Decisions, item 1
@@ -117,8 +117,8 @@ its localhost port; `connect-timeout` 1s; `read-timeout` 5s.
   secret is `order-service-dev-secret`, a committed development value like the existing test
   passwords.
 - **The main session checks the role against a real Keycloak**: request a token and confirm
-  `realm_access.roles` contains `ADMIN`. This needs Docker. Until it is done, it is listed as
-  unverified.
+  `realm_access.roles` contains `ADMIN`. This needs Docker. Done: a fresh import of the realm
+  file gives the service exactly `ADMIN`, and inventory-service accepts the login.
 - After verification: test counts and status in the project docs.
 
 ## Acceptance tests
@@ -180,10 +180,10 @@ Use short timeouts in the test profile, so the suite stays fast.
 
 ## For the checkout slice
 
-- **cart-service cannot report an unavailable product today.** `CatalogClient` reads the
-  catalog's `404` body as a product with no fields, and validating the cart then fails with a
-  `500`. A discontinued product still resolves by id and raises no issue at all. Test 3 pins
-  the contract, not today's behaviour. The fix belongs to a separate slice, before this one.
+- **Fixed by slice 03:** cart-service could not report an unavailable product. Checkout must
+  still refuse a cart whose validation says `valid: false`.
+- **customer-service answers `500` to a login without an email**, such as this service's own.
+  Checkout is unaffected, because it uses the customer's token.
 
 - **A correlation id over 36 characters breaks payment.** `CorrelationIdFilter` accepts any
   value a client sends, but `payment_attempts.correlation_id` is `VARCHAR(36)`. The failed

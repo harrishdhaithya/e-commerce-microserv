@@ -12,6 +12,10 @@ import java.util.UUID;
  * {@code version} stay private, the JSON shape stops changing every time the schema
  * does, and serializing a JPA entity with a LAZY association would trip Hibernate
  * into loading it (or failing) during response writing.
+ *
+ * @param active whether the product can still be bought. A discontinued product is still
+ *               served by id, for order history, so a caller that sells must check this:
+ *               a {@code 200} alone does not mean "for sale"
  */
 public record ProductResponse(
         UUID id,
@@ -21,7 +25,8 @@ public record ProductResponse(
         BigDecimal price,
         String categoryName,
         String categorySlug,
-        String imageUrl) {
+        String imageUrl,
+        boolean active) {
 
     public static ProductResponse from(Product product) {
         return new ProductResponse(
@@ -32,6 +37,7 @@ public record ProductResponse(
                 product.getPrice(),
                 product.getCategory().getName(),
                 product.getCategory().getSlug(),
-                product.getImageUrl());
+                product.getImageUrl(),
+                product.isActive());
     }
 }

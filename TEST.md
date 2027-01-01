@@ -98,8 +98,8 @@ See `account.spec.ts`. Cover loading, success, empty and error states, and call
 ## End-to-end tests
 
 **Every slice ends with one.** A slice is not done until its user journey has an E2E
-test that passes against the running stack. The first slice also creates the `e2e/`
-Playwright project, separate from `frontend/` so it can cover API-only slices.
+test that passes against the running stack. They live in `e2e/`, a Playwright project kept
+separate from `frontend/` so it can cover API-only slices.
 
 - Go through the front door: the SPA on `localhost:4200` or the gateway on
   `localhost:8080`. Never call a service port or read a database directly.
@@ -130,7 +130,7 @@ Playwright project, separate from `frontend/` so it can cover API-only slices.
 ./mvnw test                                      # full backend, before finishing
 cd frontend && npm test -- --watch=false         # frontend
 cd infra && docker compose up -d --build --wait  # stack for E2E
-cd e2e && npx playwright test                    # once e2e/ exists
+cd e2e && npm ci && npx playwright test          # no browser download needed yet
 ```
 
 E2E tests stay out of `./mvnw test`, which must remain fast and need no Docker.

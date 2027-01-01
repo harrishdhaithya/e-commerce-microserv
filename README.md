@@ -168,8 +168,9 @@ while the service runs.
 ## Tests
 
 ```bash
-./mvnw test                                # backend: 587 tests, ~60s
+./mvnw test                                # backend: 663 tests, ~60s
 cd frontend && npm test -- --watch=false   # frontend: 15 tests, ~1s
+cd e2e && npm ci && npx playwright test         # end to end, needs the stack up
 ```
 
 Backend integration tests run Flyway against in-memory H2 and then have Hibernate

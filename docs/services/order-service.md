@@ -118,12 +118,9 @@ request. A call that needs a new token can take both, one after the other.
 
 ## Known gaps
 
-- **An unavailable product reaches this service as a `503`.** When the catalog answers `404`,
-  cart-service reads that body as a product with no fields, and validation then fails with a
-  `500`. A discontinued product raises no issue at all. The fix belongs in cart-service; the
-  test here pins the agreed contract, not today's behaviour.
-- **The service login has not run against a real Keycloak in these tests.** They use a stub.
-
+- **These tests use a stub for the service login.** The real one was checked by hand: Keycloak
+  grants it `ADMIN`, and inventory-service accepts it. Calls to payment-service with it have
+  not been tried.
 - **`PAID` has no failure exit.** If committing the reservation fails after payment, the
   order is stuck: paid for, not confirmed, and not cancellable. Phase 2 is meant to show
   this problem; Phase 3 must solve it.

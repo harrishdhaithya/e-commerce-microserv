@@ -149,7 +149,8 @@ GET /api/products?q=tactile&category=keyboards&page=0&size=8&sort=price,asc
       "price": 149.0,
       "categoryName": "Keyboards",
       "categorySlug": "keyboards",
-      "imageUrl": "https://placehold.co/600x400?text=Tactile+60"
+      "imageUrl": "https://placehold.co/600x400?text=Tactile+60",
+      "active": true
     }
   ],
   "page": 0,
@@ -185,15 +186,18 @@ GET /api/products/a1b2c3d4-0005-4e5f-8a9b-000000000005
   "price": 179.0,
   "categoryName": "Keyboards",
   "categorySlug": "keyboards",
-  "imageUrl": "https://placehold.co/600x400?text=Tactile+87"
+  "imageUrl": "https://placehold.co/600x400?text=Tactile+87",
+  "active": true
 }
 ```
 
 - `404` if no product has that `public_id`
-- `400` if `{id}` is not a valid UUID
+- `500` if `{id}` is not a valid UUID. It should be a `400`, but nothing in `common-web`
+  handles the type mismatch, so the catch-all does
 
 Unlike the list endpoint this returns inactive products too, so an order history page
-can still resolve a discontinued item.
+can still resolve a discontinued item. **A `200` therefore does not mean "for sale".** A
+caller that sells must check `active`; cart-service does.
 
 ### `GET /api/categories`
 
@@ -213,7 +217,7 @@ bounded.
 
 | DTO | Fields |
 |---|---|
-| `ProductResponse` | `id` (public UUID), `sku`, `name`, `description`, `price`, `categoryName`, `categorySlug`, `imageUrl` |
+| `ProductResponse` | `id` (public UUID), `sku`, `name`, `description`, `price`, `categoryName`, `categorySlug`, `imageUrl`, `active` |
 | `CategoryResponse` | `id` (public UUID), `name`, `slug` |
 | `PagedResponse<T>` | `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, `last` |
 
@@ -285,12 +289,12 @@ Every error uses the shared `ApiError` from `common-web`:
 
 | Status | Cause |
 |---|---|
-| `400` | Unsupported `sort` field, `size` above 100, malformed UUID, validation failure (`violations[]` names the field) |
+| `400` | Unsupported `sort` field, `size` above 100, validation failure (`violations[]` names the field) |
 | `401` | Write attempted without a token |
 | `403` | Write attempted with a valid token lacking `ADMIN` |
 | `404` | Unknown product `public_id`, or unknown category slug on a write |
 | `409` | Duplicate SKU or slug; attempt to change an immutable key; category still in use |
-| `500` | Unexpected error. Message is deliberately generic — details go to the log against the `correlationId` |
+| `500` | Unexpected error, and today also a malformed UUID in the path. Message is deliberately generic — details go to the log against the `correlationId` |
 
 `correlationId` echoes an inbound `X-Correlation-Id` or is generated, appears in the
 `X-Correlation-Id` response header, and is attached to every log line for the request
@@ -350,7 +354,7 @@ null first, because browsers send `?q=` as an empty string rather than omitting 
 
 ## Tests
 
-28 tests, roughly 5 seconds.
+32 tests, roughly 5 seconds.
 
 | Test | Covers |
 |---|---|
@@ -358,6 +362,7 @@ null first, because browsers send `?q=` as an empty string rather than omitting 
 | `ProductControllerTest` (8) | Inactive products excluded; category filter; case-insensitive search; blank `q` treated as no filter; fetch by public id; internal fields absent from JSON; `ApiError` shape on 404; sort allowlist rejection; page-size ceiling |
 | `CategoryControllerTest` (2) | Name ordering; public id and slug exposed, `version` not |
 | `CatalogAdminTest` (17) | The 401/403/201 access matrix; browsing stays public; duplicate SKU and slug; immutable SKU and slug; discontinue semantics; category-in-use refusal; validation |
+| `ProductActiveFlagAcceptanceTest` (4) | `active` in every product response; a discontinued product still answers by id, with `active: false` |
 
 The smoke test earns its place: a typo in a column name fails there rather than at
 runtime.
