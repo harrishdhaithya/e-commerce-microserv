@@ -24,7 +24,7 @@ value — it is what makes the work explainable later.
 ## Build and test
 
 ```bash
-./mvnw test                                # backend, 237 tests, ~50s
+./mvnw test                                # backend, 420 tests, ~50s
 ./mvnw -pl services/<name> -am test        # one module and its dependencies
 cd frontend && npm test -- --watch=false   # frontend, 15 tests, ~1s
 ```
@@ -246,10 +246,11 @@ surefire reports; don't estimate.
 
 ## Current state
 
-**Phase 2, one service from done.** Running: `api-gateway` (8080), `customer-service`
+**Phase 2, in its last service.** Running: `api-gateway` (8080), `customer-service`
 (8081), `catalog-service` (8082), `inventory-service` (8083), `cart-service` (8084),
-`payment-service` (8086). Planned: `order-service` (8085), `notification-service`
-(8087). Phase 3 — Kafka, outbox, saga, tracing — is entirely ahead.
+`payment-service` (8086). In progress: `order-service` (8085), which has its domain,
+state machine and schema but no endpoints or checkout yet. Planned:
+`notification-service` (8087). Phase 3 — Kafka, outbox, saga, tracing — is entirely ahead.
 
 `order-service` is built **twice on purpose**: synchronous REST in Phase 2, then
 event-driven saga in Phase 3. Phase 2 is knowingly fragile — a timeout mid-checkout

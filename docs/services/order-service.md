@@ -1,8 +1,11 @@
 # order-service
 
-> 🔵 **Planned — Phase 2 (synchronous) then Phase 3 (saga). Not implemented.** This is
-> a design specification. Nothing described here exists yet, and details will change
-> on contact with real code.
+> ✅ **Implemented: the domain, the state machine and the schema.** The schema comes from
+> `V1__create_order_tables.sql`, the rules from `Order` and `OrderStatus`.
+>
+> 🔵 **Planned: everything else.** There are no endpoints and no checkout yet. The API and
+> synchronous checkout are the next slice of Phase 2; the outbox, events and saga are
+> Phase 3. Sections below marked 🔵 are still design, and details will change.
 
 Orders and the checkout saga. **The centrepiece of the project** — the service where
 distributed-transaction patterns are actually learned.
@@ -10,10 +13,10 @@ distributed-transaction patterns are actually learned.
 | | |
 |---|---|
 | **Port** | 8085 |
-| **Base path** | `/api/orders` |
+| **Base path** | `/api/orders` (planned) |
 | **Database** | `jdbc:h2:file:./data/order` |
-| **Module** | `services/order-service` (planned) |
-| **Auth** | `CUSTOMER` for own orders, `ADMIN` for all |
+| **Module** | `services/order-service` |
+| **Auth** | A token for everything except health, info and API docs. Planned: `CUSTOMER` for own orders, `ADMIN` for all |
 
 ## Responsibilities
 
@@ -30,6 +33,34 @@ and one state machine to reason about. For a learning project where the goal is
 *understanding* distributed transactions, that visibility is worth more than the
 purity.
 
+## Departures from the original specification
+
+| Departure | Why |
+|---|---|
+| No `REFUNDED` state | payment-service cannot refund, so the state would claim money was returned when it was not |
+| `VARCHAR` for `currency` and `ship_country_code`, not `CHAR` | H2 returns `CHAR` space-padded and Hibernate rejects the mapping |
+| No `saga_deadline` and no `ix_orders_saga` | Phase 3, in their own migration, with the code that uses them |
+| `ix_orders_customer` is ascending, not `placed_at DESC` | The index can be scanned backwards for newest-first |
+| Random order numbers, e.g. `ORD-2026-7KQ2MXPA` | A sequence reveals how many orders are placed |
+| `UNIQUE (order_id, product_id)` and `CHECK` constraints on the amounts | One line per product, as in the cart; a stored total cannot disagree with its parts |
+
+Two differences from payment-service, the closest sibling:
+
+- **The order owns its event history**, where `PaymentAttempt` holds a bare id. An attempt
+  may be logged without a status change; an order event *is* the status change, so the
+  aggregate creates both together.
+- **`public_id` is assigned in the constructor**, not at `@PrePersist`. Checkout needs it
+  to reserve stock, possibly before the order is saved.
+
+## Known gaps
+
+- **`PAID` has no failure exit.** If committing the reservation fails after payment, the
+  order is stuck: paid for, not confirmed, and not cancellable. Phase 2 is meant to show
+  this problem; Phase 3 must solve it.
+- **No reservation id is stored.** Inventory commits and releases only by reservation id,
+  so a later cancel could not release the stock. To be decided in the checkout slice; a
+  nullable column can be added in `V2`.
+
 ## Built twice, on purpose
 
 | Phase | Implementation |
@@ -43,6 +74,8 @@ compensation logic in Phase 3 read as necessary rather than as ceremony.
 
 ## Order state machine
 
+The states and moves are implemented. The labels name what will trigger each move.
+
 ```mermaid
 stateDiagram-v2
     [*] --> PENDING: POST /api/orders
@@ -53,21 +86,36 @@ stateDiagram-v2
     PAID --> CONFIRMED: reservation committed
     CONFIRMED --> SHIPPED: admin action
     SHIPPED --> DELIVERED: admin action
-    CONFIRMED --> REFUNDED: admin action
     PENDING --> FAILED: saga timeout
     STOCK_RESERVED --> FAILED: saga timeout
     CANCELLED --> [*]
     DELIVERED --> [*]
     FAILED --> [*]
-    REFUNDED --> [*]
 ```
 
-Transitions are validated in code — an illegal transition throws rather than writing
-a nonsensical state. Every transition is appended to `order_events`.
+`Order.transitionTo(next, eventType, detail)` is the only way to change the status. It
+throws `IllegalOrderTransitionException` and changes nothing, or it changes the status and
+appends the matching `order_events` row. It does not check that the event type suits the
+status; the caller is responsible.
 
-**Saga timeout is mandatory.** A scheduled job moves orders stuck in `PENDING` or
+Event types: `ORDER_PLACED`, `STOCK_RESERVED`, `STOCK_REJECTED`, `PAYMENT_AUTHORIZED`,
+`PAYMENT_FAILED`, `RESERVATION_COMMITTED`, `CANCELLED_BY_CUSTOMER`, `TIMED_OUT`,
+`SHIPPED`, `DELIVERED`.
+
+Two transactions can both read `PENDING` and both make a legal move. The `version` column
+settles that: the second one fails with an optimistic-lock error and nothing is retried.
+
+🔵 **Saga timeout is mandatory in Phase 3.** A scheduled job moves orders stuck in `PENDING` or
 `STOCK_RESERVED` past a deadline to `FAILED` and triggers compensation. Without it,
 one dropped Kafka message leaves an order hung forever and stock reserved forever.
+
+## Rules for placing an order
+
+The `Order` and `OrderItem` constructors throw `IllegalArgumentException`, which maps to
+`400`, for: no lines, the same product twice, a quantity below 1, a negative price,
+shipping cost or tax, a total of zero, or more than 4 decimal places. Amounts are never
+rounded. The database checks are the backstop, since a violation that reaches them would
+surface as a `500`.
 
 ## Database schema
 
@@ -77,26 +125,27 @@ one dropped Kafka message leaves an order hung forever and stock reserved foreve
 |---|---|---|
 | `id` | `BIGINT` | PK, identity |
 | `public_id` | `VARCHAR(36)` | `NOT NULL`, unique |
-| `order_number` | `VARCHAR(20)` | `NOT NULL`, unique — human-readable, e.g. `ORD-2026-00042` |
+| `order_number` | `VARCHAR(20)` | `NOT NULL`, unique — human-readable, `ORD-<UTC year>-<8 random characters>`, without `0`, `O`, `1`, `I`, `L` |
 | `customer_id` | `VARCHAR(36)` | `NOT NULL` — Keycloak `sub` |
 | `customer_email` | `VARCHAR(320)` | `NOT NULL` — **copied** at checkout |
 | `status` | `VARCHAR(20)` | `NOT NULL` |
-| `currency` | `CHAR(3)` | `NOT NULL` |
+| `currency` | `VARCHAR(3)` | `NOT NULL` |
 | `subtotal` | `NUMERIC(19,4)` | `NOT NULL` |
-| `shipping_cost` | `NUMERIC(19,4)` | `NOT NULL`, default `0` |
-| `tax_amount` | `NUMERIC(19,4)` | `NOT NULL`, default `0` |
-| `total` | `NUMERIC(19,4)` | `NOT NULL` |
+| `shipping_cost` | `NUMERIC(19,4)` | `NOT NULL`, default `0`, `CHECK >= 0` |
+| `tax_amount` | `NUMERIC(19,4)` | `NOT NULL`, default `0`, `CHECK >= 0` |
+| `total` | `NUMERIC(19,4)` | `NOT NULL`, `CHECK > 0`, `CHECK = subtotal + shipping_cost + tax_amount` |
 | `ship_recipient_name` | `VARCHAR(200)` | `NOT NULL` |
 | `ship_line1` | `VARCHAR(200)` | `NOT NULL` |
 | `ship_line2` | `VARCHAR(200)` | nullable |
 | `ship_city` | `VARCHAR(120)` | `NOT NULL` |
 | `ship_region` | `VARCHAR(120)` | nullable |
 | `ship_postal_code` | `VARCHAR(20)` | `NOT NULL` |
-| `ship_country_code` | `CHAR(2)` | `NOT NULL` |
+| `ship_country_code` | `VARCHAR(2)` | `NOT NULL` |
 | `placed_at` | `TIMESTAMP` | `NOT NULL` |
 | `updated_at` | `TIMESTAMP` | `NOT NULL` |
-| `saga_deadline` | `TIMESTAMP` | nullable — null once terminal |
 | `version` | `INTEGER` | `NOT NULL`, default `0` |
+
+**Index:** `ix_orders_customer (customer_id, placed_at)`.
 
 **The shipping address is copied, not referenced.** The single most important
 modelling decision here: an order records what was agreed at a point in time. If it
@@ -116,9 +165,11 @@ charged — it must survive any later change to tax or shipping rules.
 | `product_id` | `VARCHAR(36)` | `NOT NULL` |
 | `sku` | `VARCHAR(64)` | `NOT NULL` |
 | `product_name` | `VARCHAR(200)` | `NOT NULL` — copied |
-| `unit_price` | `NUMERIC(19,4)` | `NOT NULL` — copied |
+| `unit_price` | `NUMERIC(19,4)` | `NOT NULL`, `CHECK >= 0` — copied |
 | `quantity` | `INTEGER` | `NOT NULL`, `CHECK > 0` |
-| `line_total` | `NUMERIC(19,4)` | `NOT NULL` |
+| `line_total` | `NUMERIC(19,4)` | `NOT NULL`, `CHECK = unit_price * quantity` |
+
+**Unique:** `(order_id, product_id)`. **Index:** `ix_order_items_order (order_id)`.
 
 No foreign key to catalog-service. A product renamed or discontinued must not change
 what an old order says was bought.
@@ -137,18 +188,27 @@ Append-only audit trail and the primary debugging tool.
 | `detail` | `VARCHAR(1000)` | nullable — failure reason, correlation id |
 | `occurred_at` | `TIMESTAMP` | `NOT NULL` |
 
+**Index:** `ix_order_events_order (order_id)`. Read back by `id`, never by `occurred_at`:
+two events can share a timestamp. `detail` is cut to 1000 characters, so a long error
+message from another service cannot fail the transition it describes.
+
 "Why is order 42 stuck?" is answered by one query against this table. It is also the
 best thing to show when demonstrating the project.
 
-### Saga plumbing
+### 🔵 Saga plumbing — Phase 3, not built
+
+`OrderServiceApplicationTests` asserts that none of this exists yet, so its absence stays
+deliberate.
 
 | Table | Columns | Purpose |
 |---|---|---|
 | `outbox` | `id`, `aggregate_id`, `event_type`, `payload`, `created_at`, `published_at` | Business change and event written in one transaction; a poller publishes |
 | `processed_events` | `event_id` (PK) | Idempotency guard against Kafka redelivery |
 
-**Indexes:** `ix_orders_customer (customer_id, placed_at DESC)`,
-`ix_orders_saga (status, saga_deadline)`, `ix_outbox_unpublished (published_at)`.
+Also planned: `orders.saga_deadline` (`TIMESTAMP`, null once terminal), with indexes
+`ix_orders_saga (status, saga_deadline)` and `ix_outbox_unpublished (published_at)`.
+
+### Diagram, as built
 
 ```mermaid
 erDiagram
@@ -162,7 +222,6 @@ erDiagram
         varchar(20) status
         numeric total
         varchar(200) ship_line1
-        timestamp saga_deadline
     }
     ORDER_ITEMS {
         bigint id PK
@@ -182,7 +241,7 @@ erDiagram
     }
 ```
 
-## API endpoints
+## 🔵 API endpoints — planned
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
@@ -204,7 +263,7 @@ checkout as slow as its slowest participant.
 ```json
 {
   "id": "…",
-  "orderNumber": "ORD-2026-00042",
+  "orderNumber": "ORD-2026-7KQ2MXPA",
   "status": "PENDING",
   "total": 358.0,
   "statusUrl": "/api/orders/…/status"
@@ -230,6 +289,10 @@ data: {"status":"CONFIRMED","at":"2026-09-19T12:00:03Z"}
 
 ## Error responses
 
+Built, in an advice ahead of the shared catch-all: `409` for
+`IllegalOrderTransitionException` and for a lost optimistic lock. No endpoint can trigger
+them yet, so the tests use a controller of their own. The rest of this table is planned.
+
 | Status | Cause |
 |---|---|
 | `400` | Empty order, invalid address, unparseable ids |
@@ -238,7 +301,7 @@ data: {"status":"CONFIRMED","at":"2026-09-19T12:00:03Z"}
 | `409` | Illegal state transition, e.g. cancelling a `SHIPPED` order |
 | `422` | Cart validation failed — price moved or stock insufficient |
 
-## Events
+## 🔵 Events — Phase 3, planned
 
 **Publishes** (all via outbox):
 
@@ -259,14 +322,30 @@ data: {"status":"CONFIRMED","at":"2026-09-19T12:00:03Z"}
 | `PaymentAuthorized` | → `PAID`, commit reservation |
 | `PaymentFailed` | → compensate, `CANCELLED` |
 
+## Tests — 183
+
+| Class | Count | Covers |
+|---|---|---|
+| `OrderStatusTest` | 66 | All 9 legal and 55 illegal moves. No Spring |
+| `OrderTest` | 78 | Every move through `transitionTo`, totals, invalid input, order numbers. No Spring |
+| `OrderServiceApplicationTests` | 2 | Flyway and mapping validation; absent Phase 3 schema |
+| `OrderRepositoryTest` | 3 | Round trip, history in `id` order, saving a detached order |
+| `OrderSchemaConstraintTest` | 10 | Each `CHECK` and `UNIQUE` constraint, by name |
+| `OrderConcurrencyTest` | 20 | Reserving stock while the customer cancels: one wins |
+| `SecurityConfigTest` | 4 | `401` without a token, open health, both `409`s |
+
+The constraint, concurrency and `409` tests were each verified by removing what they
+protect and watching them fail; their javadoc records how.
+
+There is no end-to-end test yet, because there is no endpoint to call. The checkout slice
+adds the first one.
+
 ## Decisions deferred
 
-- **Order-number generation** — a sequence is simplest, but leaks volume. A prefixed
-  random suffix avoids that.
 - **Saga deadline duration.**
 - **Partial fulfilment** — currently all-or-nothing per order.
 - **Tax and shipping calculation** — flat rate first; a rules engine is scope creep.
 - **Whether cancellation is allowed after `CONFIRMED`** but before `SHIPPED`, and
-  whether that triggers an automatic refund.
+  whether that triggers an automatic refund. The state machine currently says no.
 - **SSE vs. WebSocket vs. polling** for live status. SSE is simplest and one-way,
   which fits.

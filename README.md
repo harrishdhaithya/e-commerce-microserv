@@ -17,8 +17,8 @@ browses and signs in with OIDC. The whole stack runs under `docker compose` behi
 API gateway, with `cart-service` handling anonymous and signed-in baskets,
 `inventory-service` holding stock under optimistic locking, and `payment-service`
 authorizing and capturing against a simulated gateway that can be made to decline or
-time out on demand. Next, and last in Phase 2: `order-service`, wiring them together
-with **synchronous** calls.
+time out on demand. `order-service`, the last in Phase 2, has its domain, state machine
+and schema; next it wires the others together with **synchronous** calls.
 
 ## Stack
 
@@ -168,7 +168,7 @@ while the service runs.
 ## Tests
 
 ```bash
-./mvnw test                                # backend: 237 tests, ~40s
+./mvnw test                                # backend: 420 tests, ~50s
 cd frontend && npm test -- --watch=false   # frontend: 15 tests, ~1s
 ```
 
@@ -190,6 +190,7 @@ services/
   catalog-service/       Products, categories, search (8082)
   cart-service/          Shopping carts, anonymous or signed-in (8084)
   inventory-service/     Stock levels and reservations (8083)
+  order-service/         Order state machine and schema; checkout is next (8085)
   payment-service/       Authorization and capture, simulated gateway (8086)
 frontend/                Angular workspace, plus nginx.conf for the container
 infra/                   docker compose stack and the Keycloak realm export
@@ -220,13 +221,13 @@ data/                    H2 files, git-ignored
 
 Six services are implemented — `api-gateway`, `catalog-service`,
 `customer-service`, `cart-service`, `inventory-service` and `payment-service`. The
-remaining two documents (`order-service`, `notification-service`) are design
-specifications and say so at the top.
+`order-service` document is part as-built and part design, and marks which is which.
+`notification-service` is a design specification and says so at the top.
 
 ## What's next
 
-`order-service`, wiring cart, inventory and payment together with **synchronous**
-calls. That step is deliberately fragile: a timeout mid-checkout leaves stock reserved
+Checkout in `order-service`, wiring cart, inventory and payment together with
+**synchronous** calls. That step is deliberately fragile: a timeout mid-checkout leaves stock reserved
 and no order. Feeling it fail is what makes Phase 3's transactional outbox and saga
 compensation read as necessary rather than ceremony. See PLAN.md §8.
 
