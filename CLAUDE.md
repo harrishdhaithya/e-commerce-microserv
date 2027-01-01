@@ -199,6 +199,36 @@ returns 500.
 - **Business failures are not errors.** A shortage, a decline, an access denial: expected
   traffic, logged at INFO or WARN, never ERROR.
 
+See [TEST.md](TEST.md) for how to write each kind of test, including the end-to-end test
+that finishes every slice.
+
+## Agent workflow
+
+Subagents live in `.claude/agents/`. The main session orchestrates: it owns design
+decisions, API and event contracts, and the shared files (`services/pom.xml`, `infra/`,
+gateway routes, `common/`), because parallel builders would collide there.
+
+| Agent | Job |
+|---|---|
+| `service-builder` | One backend slice in one service, with its tests and doc |
+| `frontend-builder` | One Angular slice, with its tests |
+| `convention-reviewer` | Reviews the diff against this file and `TEST.md`; never edits |
+| `cicd-engineer` | Jenkins pipeline and Kubernetes manifests; end of development only |
+
+Every agent follows one working agreement, `.claude/skills/ways-of-working/`: they agree to
+the brief before starting, hand off in one format, and settle disputes with evidence.
+
+Each slice goes through three skills in `.claude/skills/`, which hold the detailed steps:
+
+1. **`/slice-brief <what>`** writes the scope, contract and acceptance tests to
+   `docs/briefs/`. **The user approves it before any code is written.**
+2. **`/slice-build <brief>`** gets every agent's agreement, then runs the builders,
+   `convention-reviewer` and the fixes.
+3. **`/slice-verify <brief>`** runs the full suites and the E2E test on the live stack,
+   updates the docs, and presents the diff. Commit only when the user asks.
+
+The main session also captures the synchronous baseline described under *Current state*.
+
 ## Documentation
 
 Service docs in `docs/services/` carry a ✅ *Implemented* or 🔵 *Planned* banner. When

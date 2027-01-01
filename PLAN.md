@@ -8,7 +8,7 @@ These shape the plan. Change any of them and tell me — several sections move.
 
 - **Purpose:** a substantial portfolio/academic project that is production-*shaped*, not a system serving real payment traffic. Real money and PCI compliance are out of scope; payment is a simulated gateway.
 - **Team size:** solo, learning-focused. This is why the plan favours fewer/fatter services, a monorepo, and the least infrastructure that still teaches the real lessons.
-- **Deployment target:** Docker Compose locally, with Kubernetes as an optional stretch phase. Not committed to a cloud provider.
+- **Deployment target:** Docker Compose locally, then Kubernetes through a Jenkins pipeline at the end of development (Phases 6 and 8). Not committed to a cloud provider.
 - **Database:** **H2, one embedded database per service** — file-mode for development, in-memory for tests. Each service embeds its own DB in its own JVM, which is actually *stricter* isolation than the Oracle schema-per-service setup: cross-service joins aren't merely forbidden, they're impossible. §4 covers how to keep a later swap to a real database cheap.
 - **Scale:** correctness and clean boundaries matter; sharding, multi-region, and read replicas do not.
 
@@ -272,7 +272,7 @@ e-commerce-microserv/
   infra/
     docker-compose.yml       # kafka, keycloak, prometheus, grafana, jaeger  (no database!)
     docker-compose.dev.yml   # infra only, for running services from the IDE
-    k8s/                     # optional phase 8
+    k8s/                     # phase 8
   data/                      # H2 files, git-ignored
   docs/
     architecture.md          # system reference: patterns, data ownership, port map
@@ -308,15 +308,15 @@ Kafka in Compose. Convert order placement to the outbox + saga design in §3, wi
 Admin UI: product CRUD, stock adjustment, order search and manual state override, saga-failure inspection. Role-based authorization enforced at gateway *and* service, driven by Keycloak realm roles (§5.1). Audit logging keyed on the `sub` claim.
 
 **Phase 5 — Hardening (1–2 weeks)**
-Contract tests (Spring Cloud Contract or Pact) between order↔payment↔inventory. Playwright E2E over the critical paths. Load test with k6 — with H2 you're measuring your own service code and the saga rather than the database, which is arguably the more interesting result. Input validation, rate limiting, security headers, dependency scan. Graceful shutdown and readiness/liveness probes.
+Contract tests (Spring Cloud Contract or Pact) between order↔payment↔inventory. Playwright E2E is written at the end of every slice rather than saved for this phase (see [TEST.md](TEST.md)); here, fill the remaining gaps. Load test with k6 — with H2 you're measuring your own service code and the saga rather than the database, which is arguably the more interesting result. Input validation, rate limiting, security headers, dependency scan. Graceful shutdown and readiness/liveness probes.
 
 **Phase 6 — CI/CD (1 week)**
-GitHub Actions: per-service build/test with path filters, Jib or buildpacks for images, migration check, frontend build, image push. Nothing deploys without green tests.
+Jenkins: build → test → deploy to Kubernetes, with images from the existing Dockerfiles, a migration check and the E2E suite. Written at the end of development, together with the Phase 8 manifests it deploys. Nothing deploys without green tests.
 
 **Phase 7 — Documentation (a few days, do it incrementally)**
 README with a one-command start, architecture diagram, ADRs, per-service README, seeded demo data, and a scripted demo walkthrough. For a portfolio project this phase is worth more than any additional feature.
 
-**Phase 8 — Optional: Kubernetes** Manifests/Helm, HPA, ingress. Note that embedded H2 and multiple replicas are incompatible (each pod would have its own private data), so this is the phase where you'd swap to a real database per service — which is exactly what the §4 conventions are for. Do this only after everything above is solid.
+**Phase 8 — Kubernetes** Manifests and ingress; HPA only after the database swap below. Note that embedded H2 and multiple replicas are incompatible (each pod would have its own private data), so each service runs a single replica until you swap to a real database per service — which is exactly what the §4 conventions are for. Do this only after everything above is solid.
 
 ## 9. Versions — as actually pinned
 
