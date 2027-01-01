@@ -16,6 +16,11 @@ spring:
 
   security:
     oauth2:
+      client:
+        provider:
+          keycloak:
+            # Port 1 refuses connections, so no test can reach a real Keycloak.
+            token-uri: http://localhost:1/token
       resourceserver:
         jwt:
           # jwk-set-uri alone, never issuer-uri. An issuer-uri makes Spring fetch
@@ -23,3 +28,13 @@ spring:
           # suite to a running Keycloak. Point this at an unreachable host and the
           # tests must still pass.
           jwk-set-uri: http://localhost:8180/realms/ecommerce/protocol/openid-connect/certs
+
+order:
+  # Nothing listens here. The gateway tests point these at a stub.
+  cart-base-url: http://localhost:1
+  customer-base-url: http://localhost:1
+  inventory-base-url: http://localhost:1
+  payment-base-url: http://localhost:1
+  connect-timeout: 1s
+  # Short, because several tests wait for it to expire.
+  read-timeout: 500ms

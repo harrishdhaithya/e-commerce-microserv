@@ -24,6 +24,21 @@ spring:
 
   security:
     oauth2:
+      client:
+        registration:
+          order-service:
+            provider: keycloak
+            client-id: order-service
+            # The default is a development value, also in the realm import. Without one,
+            # an unset variable would not stop startup: the literal placeholder would be
+            # sent as the secret and every token request refused.
+            client-secret: ${ORDER_SERVICE_CLIENT_SECRET:order-service-dev-secret}
+            authorization-grant-type: client_credentials
+        provider:
+          keycloak:
+            # token-uri, never issuer-uri: an issuer-uri fetches OIDC discovery during
+            # startup, so the service could not start without Keycloak.
+            token-uri: ${KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/ecommerce/protocol/openid-connect/token}
       resourceserver:
         jwt:
           # Two settings, not one. The browser gets its token from localhost:8180 so
@@ -36,6 +51,16 @@ spring:
 
 server:
   port: 8085
+
+order:
+  cart-base-url: ${CART_SERVICE_URI:http://localhost:8084}
+  customer-base-url: ${CUSTOMER_SERVICE_URI:http://localhost:8081}
+  inventory-base-url: ${INVENTORY_SERVICE_URI:http://localhost:8083}
+  payment-base-url: ${PAYMENT_SERVICE_URI:http://localhost:8086}
+  # Also applied to the token request. A call that needs a new token can take both.
+  connect-timeout: 1s
+  # Longer than cart's 2s for the catalog: validating a cart makes one catalog call per line.
+  read-timeout: 5s
 
 management:
   endpoints:

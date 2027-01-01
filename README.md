@@ -17,8 +17,8 @@ browses and signs in with OIDC. The whole stack runs under `docker compose` behi
 API gateway, with `cart-service` handling anonymous and signed-in baskets,
 `inventory-service` holding stock under optimistic locking, and `payment-service`
 authorizing and capturing against a simulated gateway that can be made to decline or
-time out on demand. `order-service`, the last in Phase 2, has its domain, state machine
-and schema; next it wires the others together with **synchronous** calls.
+time out on demand. `order-service`, the last in Phase 2, has its domain, state machine,
+schema and clients for the other services; next is the **synchronous** checkout itself.
 
 ## Stack
 
@@ -168,7 +168,7 @@ while the service runs.
 ## Tests
 
 ```bash
-./mvnw test                                # backend: 420 tests, ~50s
+./mvnw test                                # backend: 587 tests, ~60s
 cd frontend && npm test -- --watch=false   # frontend: 15 tests, ~1s
 ```
 
@@ -190,7 +190,7 @@ services/
   catalog-service/       Products, categories, search (8082)
   cart-service/          Shopping carts, anonymous or signed-in (8084)
   inventory-service/     Stock levels and reservations (8083)
-  order-service/         Order state machine and schema; checkout is next (8085)
+  order-service/         Order state machine and service clients; checkout next (8085)
   payment-service/       Authorization and capture, simulated gateway (8086)
 frontend/                Angular workspace, plus nginx.conf for the container
 infra/                   docker compose stack and the Keycloak realm export

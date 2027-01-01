@@ -37,6 +37,16 @@
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true
+    },
+    {
+      "clientId": "order-service",
+      "name": "order-service - calls inventory and payment as itself. Dev secret only",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "order-service-dev-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
     }
   ],
 
@@ -64,6 +74,12 @@
         { "type": "password", "value": "password", "temporary": false }
       ],
       "realmRoles": ["CUSTOMER", "ADMIN"]
+    },
+    {
+      "username": "service-account-order-service",
+      "enabled": true,
+      "serviceAccountClientId": "order-service",
+      "realmRoles": ["ADMIN"]
     }
   ]
 }

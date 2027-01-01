@@ -42,6 +42,15 @@
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
         </dependency>
 
+        <!--
+            order-service's own login, for the calls a customer may not make. It adds no
+            filter to the security chain, which still only validates incoming tokens.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-client</artifactId>
+        </dependency>
+
         <!-- Flyway owns the schema. H2 support ships inside flyway-core. -->
         <dependency>
             <groupId>org.flywaydb</groupId>

@@ -34,7 +34,7 @@ Each contains responsibilities, database schema, API endpoints, and events.
 | [catalog-service](services/catalog-service.md) | 8082 | ✅ **Implemented** |
 | [inventory-service](services/inventory-service.md) | 8083 | ✅ **Implemented** |
 | [cart-service](services/cart-service.md) | 8084 | ✅ **Implemented** |
-| [order-service](services/order-service.md) | 8085 | 🟡 Domain and schema implemented; API and checkout planned |
+| [order-service](services/order-service.md) | 8085 | 🟡 Domain, schema and service clients implemented; API and checkout planned |
 | [payment-service](services/payment-service.md) | 8086 | ✅ **Implemented** |
 | [notification-service](services/notification-service.md) | 8087 | 🔵 Planned — Phase 3 |
 

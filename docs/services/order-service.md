@@ -1,10 +1,11 @@
 # order-service
 
-> ✅ **Implemented: the domain, the state machine and the schema.** The schema comes from
-> `V1__create_order_tables.sql`, the rules from `Order` and `OrderStatus`.
+> ✅ **Implemented: the domain, the state machine, the schema, and the calls to other
+> services.** The schema comes from `V1__create_order_tables.sql`, the rules from `Order`
+> and `OrderStatus`, the calls from the `gateway` package.
 >
-> 🔵 **Planned: everything else.** There are no endpoints and no checkout yet. The API and
-> synchronous checkout are the next slice of Phase 2; the outbox, events and saga are
+> 🔵 **Planned: everything else.** There are no endpoints and no checkout yet, so nothing
+> uses the calls. The API and synchronous checkout are the next slice of Phase 2; the outbox, events and saga are
 > Phase 3. Sections below marked 🔵 are still design, and details will change.
 
 Orders and the checkout saga. **The centrepiece of the project** — the service where
@@ -52,7 +53,76 @@ Two differences from payment-service, the closest sibling:
 - **`public_id` is assigned in the constructor**, not at `@PrePersist`. Checkout needs it
   to reserve stock, possibly before the order is saved.
 
+## Calls to other services
+
+Each call ends in one of three ways: **yes**, **no**, or **no answer**. The third is the
+lesson. After a timeout, nobody can tell whether the work happened, and everything in
+Phase 3 exists because of that.
+
+| Method | Request | Token | No, as a result |
+|---|---|---|---|
+| `CartClient.validate` | `POST /api/cart/validate` | Customer's | - |
+| `CartClient.clear` | `DELETE /api/cart` | Customer's | - |
+| `CustomerClient.findAddress` | `GET /api/customers/me/addresses/{id}` | Customer's | `404`: empty |
+| `InventoryClient.reserve` | `POST /api/reservations` | Service's | `409`, `404`: `Refused` |
+| `InventoryClient.commit` | `POST /api/reservations/{id}/commit` | Service's | - |
+| `InventoryClient.release` | `DELETE /api/reservations/{id}` | Service's | - |
+| `PaymentClient.authorize` | `POST /api/payments/authorize` | Service's | `402`: `Declined` |
+| `PaymentClient.capture` | `POST /api/payments/{id}/capture` | Service's | - |
+| `PaymentClient.voidAuthorization` | `POST /api/payments/{id}/void` | Service's | - |
+
+Anything else is an exception. Both are logged where the call failed; the customer gets a
+fixed message that names neither the service nor its error.
+
+| Exception | When | Customer sees |
+|---|---|---|
+| `DownstreamUnavailableException` | No connection, timeout, `5xx`, `3xx`, no service token, or a success whose body is unreadable or incomplete. **The outcome is unknown** | `503` |
+| `DownstreamRejectedException` | Any other `4xx`, such as committing a reservation that has expired | `502` |
+
+- **The status decides.** A `402` with an unreadable body is still a decline, and a commit
+  that answered `200` happened whatever its body says.
+- **`authorize` must come back `AUTHORIZED`.** A repeated idempotency key also succeeds for a
+  payment that has since been voided, and that one holds no money.
+- **A `409` from `authorize` is a rejection, not a decline.** The order already has a payment,
+  which may be holding money.
+- **Logs carry an error's message, never the rest of the response.** An unreadable body may
+  hold an address, so only the kind of error is logged. Keycloak's response may hold a token,
+  so a failed login logs the OAuth2 error code with the status or kind of error. A validation
+  error logs the names of the fields, not their values.
+- **No retries, circuit breakers or fallbacks**, on purpose. Every `POST` and `DELETE` is
+  sent exactly once, and redirects are not followed, because a looping `307` repeated a
+  `POST` five times. The one exception is `findAddress`: the JDK HTTP client resends a
+  dropped `GET` once, and that cannot be switched off for one client. It only reads.
+- **Every call carries `X-Correlation-Id`.** The request to Keycloak for a token does not.
+
+### Two identities
+
+cart-service and customer-service find the owner from the token's `sub`, so they get the
+customer's token. Inventory and payment require `ADMIN`, which a customer lacks, so they get
+this service's own, obtained from Keycloak with `client_credentials`. It is cached under one
+fixed principal and shared by all customers. Simultaneous first calls may each fetch one.
+
+**The service account holds `ADMIN`, which is more than it needs.** Inventory and payment
+check for nothing narrower today. Proper service identity is Phase 3 work.
+
+### Configuration
+
+| Variable | Default |
+|---|---|
+| `CART_SERVICE_URI`, `CUSTOMER_SERVICE_URI`, `INVENTORY_SERVICE_URI`, `PAYMENT_SERVICE_URI` | The service's port on `localhost` |
+| `KEYCLOAK_TOKEN_URI` | The realm's token endpoint on `localhost:8180` |
+| `ORDER_SERVICE_CLIENT_SECRET` | `order-service-dev-secret`, a development value |
+
+`order.connect-timeout` is 1s and `order.read-timeout` 5s, for the services and for the token
+request. A call that needs a new token can take both, one after the other.
+
 ## Known gaps
+
+- **An unavailable product reaches this service as a `503`.** When the catalog answers `404`,
+  cart-service reads that body as a product with no fields, and validation then fails with a
+  `500`. A discontinued product raises no issue at all. The fix belongs in cart-service; the
+  test here pins the agreed contract, not today's behaviour.
+- **The service login has not run against a real Keycloak in these tests.** They use a stub.
 
 - **`PAID` has no failure exit.** If committing the reservation fails after payment, the
   order is stuck: paid for, not confirmed, and not cancellable. Phase 2 is meant to show
@@ -290,8 +360,9 @@ data: {"status":"CONFIRMED","at":"2026-09-19T12:00:03Z"}
 ## Error responses
 
 Built, in an advice ahead of the shared catch-all: `409` for
-`IllegalOrderTransitionException` and for a lost optimistic lock. No endpoint can trigger
-them yet, so the tests use a controller of their own. The rest of this table is planned.
+`IllegalOrderTransitionException` and for a lost optimistic lock, and `503` and `502` for the
+two exceptions in *Calls to other services*. No endpoint can trigger them yet, so the tests
+use a controller of their own. The rest of this table is planned.
 
 | Status | Cause |
 |---|---|
@@ -322,7 +393,7 @@ them yet, so the tests use a controller of their own. The rest of this table is 
 | `PaymentAuthorized` | → `PAID`, commit reservation |
 | `PaymentFailed` | → compensate, `CANCELLED` |
 
-## Tests — 183
+## Tests — 350
 
 | Class | Count | Covers |
 |---|---|---|
@@ -332,10 +403,17 @@ them yet, so the tests use a controller of their own. The rest of this table is 
 | `OrderRepositoryTest` | 3 | Round trip, history in `id` order, saving a detached order |
 | `OrderSchemaConstraintTest` | 10 | Each `CHECK` and `UNIQUE` constraint, by name |
 | `OrderConcurrencyTest` | 20 | Reserving stock while the customer cancels: one wins |
-| `SecurityConfigTest` | 4 | `401` without a token, open health, both `409`s |
+| `SecurityConfigTest` | 6 | `401` without a token, open health, both `409`s, the `503` and the `502` |
+| `GatewayCallsTest` | 42 | What each call sends, each yes and no, the correlation id |
+| `GatewayFailureTest` | 82 | No answer, wrong answer, timeouts, every write sent once |
+| `GatewayIdentityTest` | 24 | Which token goes where, one shared service token, Keycloak failing |
+| `GatewayLogTest` | 16 | Log levels, names of invalid fields; no credential or unreadable body is logged |
+| `IndependentStartupTest` | 1 | Starts with Keycloak and every neighbour down |
 
-The constraint, concurrency and `409` tests were each verified by removing what they
-protect and watching them fail; their javadoc records how.
+The gateway tests run the real clients against stub servers on real sockets.
+
+The constraint, concurrency, error status, identity, timeout, sent-once, logging and startup
+tests were each verified by breaking what they protect and watching them fail; their javadoc records how.
 
 There is no end-to-end test yet, because there is no endpoint to call. The checkout slice
 adds the first one.

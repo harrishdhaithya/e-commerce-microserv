@@ -1,7 +1,9 @@
 package com.ecommerce.order;
 
+import com.ecommerce.order.config.OrderProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 /**
  * Orders and, from the next slice, checkout.
@@ -11,6 +13,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  * in Phase 3 with the saga it belongs to.
  */
 @SpringBootApplication
+@EnableConfigurationProperties(OrderProperties.class)
 public class OrderServiceApplication {
 
     public static void main(String[] args) {

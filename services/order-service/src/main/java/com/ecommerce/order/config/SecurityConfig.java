@@ -3,6 +3,8 @@ package com.ecommerce.order.config;
 import com.ecommerce.common.web.ApiError;
 import com.ecommerce.common.web.CorrelationIdFilter;
 import com.ecommerce.order.domain.IllegalOrderTransitionException;
+import com.ecommerce.order.gateway.DownstreamRejectedException;
+import com.ecommerce.order.gateway.DownstreamUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,10 +53,11 @@ public class SecurityConfig {
     }
 
     /**
-     * Order outcomes that are not faults, mapped to 409.
+     * Order outcomes that are not faults, mapped to 409, and failed calls to other
+     * services, mapped to 503 and 502.
      *
      * <p>Ordered ahead of {@code GlobalExceptionHandler}, whose catch-all would otherwise
-     * turn both into a 500. {@code @Order} here is Spring's annotation, not the entity.
+     * turn them all into a 500. {@code @Order} here is Spring's annotation, not the entity.
      */
     @RestControllerAdvice
     @Order(Ordered.HIGHEST_PRECEDENCE + 10)
@@ -66,7 +69,7 @@ public class SecurityConfig {
         @ExceptionHandler(IllegalOrderTransitionException.class)
         ResponseEntity<ApiError> illegalTransition(IllegalOrderTransitionException ex,
                                                    HttpServletRequest request) {
-            return conflict(ex.getMessage(), request);
+            return body(HttpStatus.CONFLICT, ex.getMessage(), request);
         }
 
         /**
@@ -78,12 +81,34 @@ public class SecurityConfig {
         ResponseEntity<ApiError> concurrentModification(OptimisticLockingFailureException ex,
                                                         HttpServletRequest request) {
             log.info("Concurrent modification rejected on {}", request.getRequestURI());
-            return conflict("The order was modified concurrently; re-read it and retry if still needed",
+            return body(HttpStatus.CONFLICT,
+                    "The order was modified concurrently; re-read it and retry if still needed",
                     request);
         }
 
-        private ResponseEntity<ApiError> conflict(String message, HttpServletRequest request) {
-            HttpStatus status = HttpStatus.CONFLICT;
+        /**
+         * 503 — another service gave no usable answer, so nobody knows whether the work
+         * happened. The message says so without naming the service or its error; those
+         * were logged where the call failed.
+         */
+        @ExceptionHandler(DownstreamUnavailableException.class)
+        ResponseEntity<ApiError> downstreamUnavailable(DownstreamUnavailableException ex,
+                                                       HttpServletRequest request) {
+            return body(HttpStatus.SERVICE_UNAVAILABLE,
+                    "A service needed for this request did not answer, so its outcome is unknown",
+                    request);
+        }
+
+        /** 502 — another service answered, and refused what this one asked of it. */
+        @ExceptionHandler(DownstreamRejectedException.class)
+        ResponseEntity<ApiError> downstreamRejected(DownstreamRejectedException ex,
+                                                    HttpServletRequest request) {
+            return body(HttpStatus.BAD_GATEWAY,
+                    "A service needed for this request refused to process it", request);
+        }
+
+        private ResponseEntity<ApiError> body(HttpStatus status, String message,
+                                              HttpServletRequest request) {
             return ResponseEntity.status(status).body(
                     ApiError.of(status.value(), status.getReasonPhrase(), message,
                             request.getRequestURI(), CorrelationIdFilter.current(request)));
