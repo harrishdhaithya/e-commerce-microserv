@@ -1,12 +1,12 @@
 # order-service
 
-> ✅ **Implemented: the domain, the state machine, the schema, and the calls to other
-> services.** The schema comes from `V1__create_order_tables.sql`, the rules from `Order`
-> and `OrderStatus`, the calls from the `gateway` package.
+> ✅ **Implemented: synchronous checkout, and reading orders.** The schema comes from
+> `V1__create_order_tables.sql`, the rules from `Order` and `OrderStatus`, the checkout from
+> `CheckoutService` and `OrderPlacement`, the calls from the `gateway` package.
 >
-> 🔵 **Planned: everything else.** There are no endpoints and no checkout yet, so nothing
-> uses the calls. The API and synchronous checkout are the next slice of Phase 2; the outbox, events and saga are
-> Phase 3. Sections below marked 🔵 are still design, and details will change.
+> 🔵 **Planned: Phase 3 and 4.** The outbox, events, saga, cancelling and live status are
+> Phase 3; admin search and manual transitions are Phase 4. Sections below marked 🔵 are
+> still design, and details will change.
 
 Orders and the checkout saga. **The centrepiece of the project** — the service where
 distributed-transaction patterns are actually learned.
@@ -14,10 +14,10 @@ distributed-transaction patterns are actually learned.
 | | |
 |---|---|
 | **Port** | 8085 |
-| **Base path** | `/api/orders` (planned) |
+| **Base path** | `/api/orders` |
 | **Database** | `jdbc:h2:file:./data/order` |
 | **Module** | `services/order-service` |
-| **Auth** | A token for everything except health, info and API docs. Planned: `CUSTOMER` for own orders, `ADMIN` for all |
+| **Auth** | A token for everything except health, info and API docs. `CUSTOMER` on every endpoint; `ADMIN` as well to read another customer's order |
 
 ## Responsibilities
 
@@ -43,6 +43,9 @@ purity.
 | No `saga_deadline` and no `ix_orders_saga` | Phase 3, in their own migration, with the code that uses them |
 | `ix_orders_customer` is ascending, not `placed_at DESC` | The index can be scanned backwards for newest-first |
 | Random order numbers, e.g. `ORD-2026-7KQ2MXPA` | A sequence reveals how many orders are placed |
+| No cancelling in Phase 2 | It could never succeed: an order is only ever saved as `CONFIRMED` or `CANCELLED`, and neither may be cancelled. Moved to Phase 3, with storing the reservation ids a cancel would need |
+| `202` carries the finished order, without `statusUrl` | In Phase 2 the work is done by then. The live status stream is Phase 3 |
+| A declined payment is a `202`, not a `402` | The order exists, as `CANCELLED`. Phase 3 will not know the outcome when it answers, and clients that read `status` will not have to change |
 | `UNIQUE (order_id, product_id)` and `CHECK` constraints on the amounts | One line per product, as in the cart; a stored total cannot disagree with its parts |
 
 Two differences from payment-service, the closest sibling:
@@ -50,8 +53,64 @@ Two differences from payment-service, the closest sibling:
 - **The order owns its event history**, where `PaymentAttempt` holds a bare id. An attempt
   may be logged without a status change; an order event *is* the status change, so the
   aggregate creates both together.
-- **`public_id` is assigned in the constructor**, not at `@PrePersist`. Checkout needs it
-  to reserve stock, possibly before the order is saved.
+- **`public_id` is assigned in the constructor**, not at `@PrePersist`, so an order can be
+  named to other services whether or not it has been saved.
+
+## Checkout
+
+`CheckoutService` decides whether the cart may become an order, then `OrderPlacement` makes it
+one. They are two beans because the second is one database transaction and the first must act
+after it has committed.
+
+**Refused before an order exists**, in this order, with nothing saved, reserved or charged:
+
+| Condition | Status |
+|---|---|
+| `addressId` missing, not a UUID, or an unreadable body | `400` |
+| No email in the token, a blank one, or one over 320 characters | `422` |
+| The cart is empty | `422` |
+| A price changed or a product became unavailable. One violation per product | `422` |
+| More than 999 units on a line, inventory's limit. One violation per line | `422` |
+| The address does not exist or is not theirs | `422` |
+| A total below `0.01`, payment's minimum | `422` |
+
+The 999 units and the minimum total are limits of other services. Left to them, their `400` would arrive after
+stock had been reserved, and leave it held although nothing was broken.
+
+**Then, in one transaction:** save the order as `PENDING`, reserve each line
+(`STOCK_RESERVED`), authorize the total (`PAID`), commit each reservation and capture the
+payment (`CONFIRMED`). **After the commit**, a confirmed order's cart is emptied; if that fails
+it is logged as a warning, because the order is paid for and must stand.
+
+| What happens | Order saved | Cleanup | Answer |
+|---|---|---|---|
+| Everything succeeds | `CONFIRMED` | - | `202` |
+| Inventory refuses a line | `CANCELLED` | The lines already reserved are released | `202` |
+| The payment is declined | `CANCELLED` | Every line is released | `202` |
+| A call gets no answer | **None** | **None** | `503` |
+| A call is rejected unexpectedly | **None** | **None** | `502` |
+
+Checkout stops at the first failed call, even if it is a release. A cancelled order leaves the
+cart as it was.
+
+### One transaction around remote calls
+
+Normally a mistake, and made here on purpose. A rollback undoes only this database:
+
+| No answer from | What is left behind |
+|---|---|
+| A reservation, the authorization or a release | Stock held for an order that does not exist, until inventory's reservation expires (15 minutes). After the authorization, possibly money held too |
+| A commit | Some or all of the stock **sold, for good**. The money is held, not taken |
+| The capture | All of the stock sold, **and perhaps the money taken** |
+
+In every case the cart is still full, so the customer is likely to order again.
+
+The transaction also keeps one of five database connections for the whole checkout, so a slow
+payment-service blocks even reading orders. Both effects belong in the Phase 2 baseline.
+
+The order is inserted before the first call, so a row the database refuses reserves nothing.
+Its later status changes are written only at commit, after the capture: a database failure at
+that moment is a `500` with the money taken.
 
 ## Calls to other services
 
@@ -79,8 +138,9 @@ fixed message that names neither the service nor its error.
 | `DownstreamUnavailableException` | No connection, timeout, `5xx`, `3xx`, no service token, or a success whose body is unreadable or incomplete. **The outcome is unknown** | `503` |
 | `DownstreamRejectedException` | Any other `4xx`, such as committing a reservation that has expired | `502` |
 
-- **The status decides.** A `402` with an unreadable body is still a decline, and a commit
-  that answered `200` happened whatever its body says.
+- **The status decides.** A `402` with an unreadable body is still a decline, with the reason
+  `Payment declined`, and a commit that answered `200` happened whatever its body says.
+- **`voidAuthorization` is not used yet.** Nothing in Phase 2 lets go of an authorized payment.
 - **`authorize` must come back `AUTHORIZED`.** A repeated idempotency key also succeeds for a
   payment that has since been voided, and that one holds no money.
 - **A `409` from `authorize` is a rejection, not a decline.** The order already has a payment,
@@ -118,15 +178,23 @@ request. A call that needs a new token can take both, one after the other.
 
 ## Known gaps
 
-- **These tests use a stub for the service login.** The real one was checked by hand: Keycloak
-  grants it `ADMIN`, and inventory-service accepts it. Calls to payment-service with it have
-  not been tried.
-- **`PAID` has no failure exit.** If committing the reservation fails after payment, the
-  order is stuck: paid for, not confirmed, and not cancellable. Phase 2 is meant to show
-  this problem; Phase 3 must solve it.
-- **No reservation id is stored.** Inventory commits and releases only by reservation id,
-  so a later cancel could not release the stock. To be decided in the checkout slice; a
-  nullable column can be added in `V2`.
+The losses described in *One transaction around remote calls* are the intended ones. Besides
+them:
+
+- **Ordering twice is possible.** Two simultaneous requests read the same cart and both
+  succeed. It needs an idempotency key, which belongs with Phase 3's idempotent consumers.
+- **An item added during checkout can be lost.** If another tab adds it after the cart was
+  validated, the final `DELETE /api/cart` removes it although it was never ordered.
+- **Every refusal by inventory reads "Not enough stock".** It answers `409` for a shortage and
+  for lock contention, and `404` for an unknown SKU, and the client does not tell them apart.
+  Inventory's own message is in the log, at INFO.
+- **A product withdrawn between validation and the order can still be bought.**
+- **An order-number collision is a `500`.** About one in 850 billion per pair, and it happens
+  before anything is reserved.
+- **No reservation id is stored**, so stock left held cannot be traced from this service.
+  Inventory records the order id. Phase 3 stores the ids, for cancelling.
+- **`PAID` has no failure exit.** In Phase 2 that state is never saved: a failure after the
+  payment rolls the whole order back. Phase 3 saves each step, and must decide what happens.
 
 ## Built twice, on purpose
 
@@ -136,12 +204,14 @@ request. A call that needs a new token can take both, one after the other.
 | 3 | Transactional outbox + event-driven saga with compensation |
 
 Phase 2 is knowingly fragile: a timeout mid-checkout leaves stock reserved and no
-order. **Feeling that failure is the point** — it is what makes the outbox and
+order, and a later one leaves stock sold and no order. **Feeling that failure is the point** — it is what makes the outbox and
 compensation logic in Phase 3 read as necessary rather than as ceremony.
 
 ## Order state machine
 
-The states and moves are implemented. The labels name what will trigger each move.
+The states and moves are implemented. The labels name what triggers each move in Phase 3; in
+Phase 2 checkout makes the same moves itself, up to `CONFIRMED` or `CANCELLED`. Only those two
+are ever saved.
 
 ```mermaid
 stateDiagram-v2
@@ -177,6 +247,9 @@ settles that: the second one fails with an optimistic-lock error and nothing is 
 one dropped Kafka message leaves an order hung forever and stock reserved forever.
 
 ## Rules for placing an order
+
+These are the aggregate's own rules. Checkout's refusals come first, so a customer should
+never meet them.
 
 The `Order` and `OrderItem` constructors throw `IllegalArgumentException`, which maps to
 `400`, for: no lines, the same product twice, a quantity below 1, a negative price,
@@ -308,39 +381,61 @@ erDiagram
     }
 ```
 
-## 🔵 API endpoints — planned
+## API endpoints
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| `POST` | `/api/orders` | `CUSTOMER` | Place an order. **`202 Accepted`** |
-| `GET` | `/api/orders` | `CUSTOMER` | Own order history, paginated |
-| `GET` | `/api/orders/{id}` | `CUSTOMER` | One order with items and timeline |
-| `GET` | `/api/orders/{id}/status` | `CUSTOMER` | **SSE stream** of live status |
-| `POST` | `/api/orders/{id}/cancel` | `CUSTOMER` | Cancel while cancellable |
-| `GET` | `/api/orders/admin?status=&customerId=` | `ADMIN` | Search all orders |
-| `POST` | `/api/orders/{id}/transition` | `ADMIN` | Manual state override |
-| `GET` | `/api/orders/admin/stuck` | `ADMIN` | Non-terminal past deadline |
+| `POST` | `/api/orders` | `CUSTOMER` | Order what is in the cart. **`202 Accepted`** |
+| `GET` | `/api/orders?page=0&size=20` | `CUSTOMER` | Own orders, newest first. `size` is 1 to 100, `page` at most 21474836 |
+| `GET` | `/api/orders/{id}` | `CUSTOMER` | One order with its lines and timeline |
+
+The role checks are on the service methods. An `ADMIN` may read any order by id, but needs
+`CUSTOMER` as well, and sees only their own in the list.
+
+🔵 Planned:
+
+| Method | Path | Auth | Phase | Purpose |
+|---|---|---|---|---|
+| `GET` | `/api/orders/{id}/status` | `CUSTOMER` | 3 | **SSE stream** of live status |
+| `POST` | `/api/orders/{id}/cancel` | `CUSTOMER` | 3 | Cancel while cancellable |
+| `GET` | `/api/orders/admin/stuck` | `ADMIN` | 3 | Non-terminal past deadline |
+| `GET` | `/api/orders/admin?status=&customerId=` | `ADMIN` | 4 | Search all orders |
+| `POST` | `/api/orders/{id}/transition` | `ADMIN` | 4 | Manual state override |
 
 ### `POST /api/orders` returns `202`, not `201`
 
-The order exists, but the saga has not finished. Returning `201` with a `CONFIRMED`
-status would be a lie, and returning `200` only after the saga completes would make
-checkout as slow as its slowest participant.
+The request is `{"addressId": "<uuid>"}` and nothing else: lines and prices come from the cart,
+the owner and email from the token. The answer has `Location: /api/orders/{id}` and the same
+body as `GET /api/orders/{id}`:
 
 ```json
 {
   "id": "…",
-  "orderNumber": "ORD-2026-7KQ2MXPA",
-  "status": "PENDING",
-  "total": 358.0,
-  "statusUrl": "/api/orders/…/status"
+  "orderNumber": "ORD-2027-7KQ2MXPA",
+  "status": "CANCELLED",
+  "reason": "Payment declined: Insufficient funds",
+  "currency": "USD",
+  "subtotal": 49.01, "shippingCost": 0, "taxAmount": 0, "total": 49.01,
+  "items": [{"productId": "…", "sku": "…", "productName": "…",
+             "unitPrice": 49.01, "quantity": 1, "lineTotal": 49.01}],
+  "shippingAddress": {"recipientName": "…", "line1": "…", "line2": null, "city": "…",
+                      "region": null, "postalCode": "…", "countryCode": "…"},
+  "timeline": [{"status": "PENDING", "eventType": "ORDER_PLACED", "occurredAt": "…"}],
+  "placedAt": "…"
 }
 ```
 
-**This shapes the frontend.** Checkout shows "order received, processing" and then
-resolves — don't build UI that assumes a synchronous success or failure.
+**Clients must read `status`, never infer success from the `202`.** In Phase 2 it is already
+final. In Phase 3 it will be `PENDING` while the saga runs, and a client written this way will
+not have to change.
 
-### `GET /api/orders/{id}/status` (SSE)
+- `reason` is null unless the order is `CANCELLED`.
+- `Location` is relative, unlike in the other services: an absolute one is built from the
+  request, which behind the gateway could name an internal host.
+- Times are cut to microseconds when the order is created, which is what the columns keep.
+  Otherwise, on Linux, this answer would differ from reading the order back.
+
+### 🔵 `GET /api/orders/{id}/status` (SSE)
 
 Streams transitions as they happen, so the saga is visible in the UI while it runs.
 Per PLAN.md, the single best demo feature in the project — the abstract becomes
@@ -356,18 +451,19 @@ data: {"status":"CONFIRMED","at":"2026-09-19T12:00:03Z"}
 
 ## Error responses
 
-Built, in an advice ahead of the shared catch-all: `409` for
-`IllegalOrderTransitionException` and for a lost optimistic lock, and `503` and `502` for the
-two exceptions in *Calls to other services*. No endpoint can trigger them yet, so the tests
-use a controller of their own. The rest of this table is planned.
+All are an `ApiError`. The `409`, `422`, `502` and `503` come from an advice ahead of the shared
+catch-all, which would turn them into a `500`.
 
 | Status | Cause |
 |---|---|
-| `400` | Empty order, invalid address, unparseable ids |
-| `403` | Another customer's order without `ADMIN` |
+| `400` | Unreadable body, missing `addressId`, malformed id, `size` or `page` out of range |
+| `401` | No token |
+| `403` | Without `CUSTOMER`, or another customer's order without `ADMIN` |
 | `404` | Unknown order |
-| `409` | Illegal state transition, e.g. cancelling a `SHIPPED` order |
-| `422` | Cart validation failed — price moved or stock insufficient |
+| `409` | Illegal transition or a lost optimistic lock. No endpoint can cause either yet |
+| `422` | Checkout refused; see *Checkout*. `violations` names each product at fault |
+| `502` | Another service refused unexpectedly. No order was saved |
+| `503` | Another service did not answer. No order was saved, and **the outcome there is unknown** |
 
 ## 🔵 Events — Phase 3, planned
 
@@ -390,7 +486,7 @@ use a controller of their own. The rest of this table is planned.
 | `PaymentAuthorized` | → `PAID`, commit reservation |
 | `PaymentFailed` | → compensate, `CANCELLED` |
 
-## Tests — 350
+## Tests — 434
 
 | Class | Count | Covers |
 |---|---|---|
@@ -400,9 +496,17 @@ use a controller of their own. The rest of this table is planned.
 | `OrderRepositoryTest` | 3 | Round trip, history in `id` order, saving a detached order |
 | `OrderSchemaConstraintTest` | 10 | Each `CHECK` and `UNIQUE` constraint, by name |
 | `OrderConcurrencyTest` | 20 | Reserving stock while the customer cancels: one wins |
+| `CheckoutAcceptanceTest` | 14 | The order of calls, the copies, refusals, declines, emptying the cart, correlation ids |
+| `CheckoutRefusalAcceptanceTest` | 23 | Every refusal before an order exists, and each limit from both sides |
+| `CheckoutFailureAcceptanceTest` | 14 | No answer and a rejection at each step: no order, no cleanup, nothing sent twice |
+| `OrderReadingAcceptanceTest` | 17 | Roles, ownership, paging and order of the list |
+| `CheckoutLogTest` | 3 | The warning about the cart, inventory's reason, no address, email or token |
+| `CheckoutServiceTest` | 6 | How a price is shown. No Spring |
+| `OrderTimestampTest` | 1 | Times cut to microseconds. No Spring |
+| `OrderPagingTest` | 5 | A page beyond the limits is a `400`, the last one allowed is empty |
 | `SecurityConfigTest` | 6 | `401` without a token, open health, both `409`s, the `503` and the `502` |
 | `GatewayCallsTest` | 42 | What each call sends, each yes and no, the correlation id |
-| `GatewayFailureTest` | 82 | No answer, wrong answer, timeouts, every write sent once |
+| `GatewayFailureTest` | 83 | No answer, wrong answer, timeouts, every write sent once |
 | `GatewayIdentityTest` | 24 | Which token goes where, one shared service token, Keycloak failing |
 | `GatewayLogTest` | 16 | Log levels, names of invalid fields; no credential or unreadable body is logged |
 | `IndependentStartupTest` | 1 | Starts with Keycloak and every neighbour down |
@@ -412,14 +516,34 @@ The gateway tests run the real clients against stub servers on real sockets.
 The constraint, concurrency, error status, identity, timeout, sent-once, logging and startup
 tests were each verified by breaking what they protect and watching them fail; their javadoc records how.
 
-There is no end-to-end test yet, because there is no endpoint to call. The checkout slice
-adds the first one.
+The acceptance tests were written from the brief before the code. Checkout was verified by
+breaking it, one change at a time:
+
+| Break | What failed |
+|---|---|
+| No release after a decline | The declined payment: both `RELEASE` calls missing |
+| Release when there is no answer | 7 of the 8 steps without an answer: an unexpected `RELEASE`. At the first reservation there is nothing to release |
+| Release on a rejection | All 6 rejected steps, the same way |
+| Order saved in its own transaction | All 14 failures: one order saved instead of none |
+| Cart emptied inside the transaction | The order was not yet visible when the cart was emptied. If the failure is also let through, the `202` became a `503` or `502` |
+| Order saved only at the end | The order that cannot be inserted had reserved stock and taken the payment |
+| No limit of 999 | No violation for either line |
+| No minimum total | A zero total became a `400`, half a cent a `502` |
+| No handler for the `422` | All 11 refusals became a `500` |
+| No `@PreAuthorize`, on each service method in turn | That method's test without the role: `202` or `200` instead of `403` |
+| No ownership check | Another customer's order: `200` instead of `403` |
+| `common-web` without its correlation id limit | The 37-character id reached the other services |
+| `common-web` without its handler for unreadable requests | Bad bodies and a malformed order id: `500` instead of `400` |
+
+The journeys across the running system are in `e2e/tests/checkout.spec.ts`. One of them pins
+the Phase 2 failure: payment does not answer, no order exists, and the stock is still held.
 
 ## Decisions deferred
 
 - **Saga deadline duration.**
 - **Partial fulfilment** — currently all-or-nothing per order.
-- **Tax and shipping calculation** — flat rate first; a rules engine is scope creep.
+- **Tax and shipping calculation** — both are zero. The columns exist, but real rules teach
+  nothing about distributed systems.
 - **Whether cancellation is allowed after `CONFIRMED`** but before `SHIPPED`, and
   whether that triggers an automatic refund. The state machine currently says no.
 - **SSE vs. WebSocket vs. polling** for live status. SSE is simplest and one-way,

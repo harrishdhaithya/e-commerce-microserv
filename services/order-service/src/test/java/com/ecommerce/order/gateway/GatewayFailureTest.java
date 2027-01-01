@@ -32,6 +32,9 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
  *   <li>With {@code authorize} treating {@code 409} as a decline,
  *       {@code anOrderThatAlreadyHasAPaymentIsRejectedNotDeclined} failed: nothing was
  *       thrown.</li>
+ *   <li>With a cart issue checked for its type alone,
+ *       {@code aCartIssueMissingWhatTheCustomerIsToldIsUnavailable} failed: nothing was
+ *       thrown.</li>
  * </ul>
  */
 class GatewayFailureTest extends GatewayTestBase {
@@ -115,6 +118,21 @@ class GatewayFailureTest extends GatewayTestBase {
             missing.call.stub.replyWith(StubServer.json(200, body));
             assertUnavailable(missing.call, clients);
         });
+    }
+
+    /** The customer is told what changed, so a change nobody can describe is no answer. */
+    @Test
+    void aCartIssueMissingWhatTheCustomerIsToldIsUnavailable() {
+        for (String issue : List.of(
+                "{\"productName\":\"Lamp\",\"type\":\"UNAVAILABLE\"}",
+                "{\"productId\":\"p-1\",\"type\":\"UNAVAILABLE\"}",
+                "{\"productId\":\"p-1\",\"productName\":\"Lamp\"}",
+                "{\"productId\":\"p-1\",\"productName\":\"Lamp\",\"type\":\"PRICE_CHANGED\",\"newPrice\":1}",
+                "{\"productId\":\"p-1\",\"productName\":\"Lamp\",\"type\":\"PRICE_CHANGED\",\"oldPrice\":1}")) {
+            CART.replyWith(StubServer.json(200, """
+                    {"valid":false,"issues":[%s],"cart":%s}""".formatted(issue, CART_BODY)));
+            assertUnavailable(Call.VALIDATE_CART, clients);
+        }
     }
 
     private record Missing(Call call, String field) {

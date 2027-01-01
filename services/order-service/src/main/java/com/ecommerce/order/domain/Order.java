@@ -19,6 +19,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -42,8 +43,8 @@ public class Order {
     private Long id;
 
     /**
-     * Assigned in the constructor, not at {@code @PrePersist} as in payment-service:
-     * checkout needs the id to reserve stock, possibly before the order is saved.
+     * Assigned in the constructor, not at {@code @PrePersist} as in payment-service, so an
+     * order can be named to other services whether or not it has been saved.
      */
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "public_id", nullable = false, updatable = false, length = 36)
@@ -83,6 +84,10 @@ public class Order {
     @Embedded
     private ShippingAddress shippingAddress;
 
+    /**
+     * In microseconds, which is what the column keeps. {@code Instant.now()} is finer on
+     * Linux, and the answer to placing an order would then differ from reading it back.
+     */
     @Column(name = "placed_at", nullable = false, updatable = false)
     private Instant placedAt;
 
@@ -142,7 +147,7 @@ public class Order {
         this.customerEmail = customerEmail;
         this.currency = currency;
         this.shippingAddress = shippingAddress;
-        this.placedAt = Instant.now();
+        this.placedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
         this.updatedAt = placedAt;
         this.orderNumber = OrderNumbers.next(placedAt);
 

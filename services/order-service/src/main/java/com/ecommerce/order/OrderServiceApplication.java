@@ -6,7 +6,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 /**
- * Orders and, from the next slice, checkout.
+ * Orders and checkout.
  *
  * <p>No {@code @EnableRetry} and no {@code @EnableScheduling}, deliberately. The Phase 2
  * checkout is synchronous and fragile on purpose, and the scheduled saga timeout arrives

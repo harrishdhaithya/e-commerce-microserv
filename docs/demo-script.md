@@ -3,12 +3,11 @@
 A ten-minute walkthrough. Every command here was run against the live stack and the
 responses are real.
 
-**Before you start:** `cd infra && docker compose ps` — all eight containers healthy.
+**Before you start:** `cd infra && docker compose ps` — all nine containers healthy.
 Keep a terminal and a browser side by side.
 
 ```bash
-# Token for every curl below. admin@test.local works; customer@test.local does not
-# (its password was changed by hand and never reset — do not demo that login).
+# Token for every curl below. customer@test.local works too, with the same password.
 export TOK=$(curl -s -X POST \
   http://localhost:8180/realms/ecommerce/protocol/openid-connect/token \
   -d grant_type=password -d client_id=ecom-dev-cli \
@@ -24,7 +23,7 @@ export TOK=$(curl -s -X POST \
 ./mvnw test
 ```
 
-> "Six services, 237 tests, about fifty seconds. I keep it fast deliberately — that's
+> "Seven services, 751 tests, a bit over a minute. I keep it fast deliberately — that's
 > what keeps me actually running it."
 
 **This is the strongest opening for an engineering audience.** A green suite says more
@@ -149,7 +148,18 @@ curl -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOK" \
 > already require ADMIN — this is defence in depth, so a misconfigured role can't be
 > exploited from a browser at all."
 
-## 6. The storefront
+## 6. Checkout, and the failure it has on purpose
+
+```bash
+cd e2e && npm ci && npx playwright test checkout
+```
+
+> "Real orders on the running stack. Number 14 works, 15 is declined and gives the stock
+> back. Number 16 is the one to look at: payment doesn't answer, the customer gets a 503,
+> there is no order, and the stock is still held. The test **asserts** that failure. Phase 3
+> has to break it."
+
+## 7. The storefront
 
 **http://localhost:4200** — browse the catalog, sign in as `admin@test.local`.
 
@@ -162,10 +172,10 @@ curl -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOK" \
 
 Say it plainly and early — it's a strength, not an admission.
 
-> "Six of eight services are running. Order and notification aren't built, and neither
-> is the event-driven saga. That's deliberate sequencing: I'm building order-service
-> synchronously first, so a timeout mid-checkout leaves stock reserved and no order.
-> I want to feel that failure before adding an outbox and compensation, so they read as
+> "Seven of eight services are running. Notification isn't built, and neither is the
+> event-driven saga. That's deliberate sequencing: I built order-service synchronously
+> first, so a timeout mid-checkout leaves stock reserved and no order.
+> I wanted to feel that failure before adding an outbox and compensation, so they read as
 > necessary rather than ceremony — and it gives me a baseline to measure what events
 > actually buy me."
 

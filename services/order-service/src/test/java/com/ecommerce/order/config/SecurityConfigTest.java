@@ -28,8 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Who gets in, and which status a domain failure becomes.
  *
- * <p>This service has no endpoints yet, so a controller that exists only here throws the
- * exceptions.
+ * <p>A controller that exists only here throws the exceptions, because checkout cannot
+ * produce all of them on demand.
  *
  * <p><strong>Verified by breaking it:</strong> with {@code @RestControllerAdvice} removed
  * from {@code OrderExceptionHandler}, both 409 tests failed with "expected:&lt;409&gt; but

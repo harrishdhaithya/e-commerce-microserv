@@ -13,6 +13,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 /**
  * One status change. Append-only: never updated, never deleted.
@@ -66,7 +67,8 @@ public class OrderEvent {
         this.toStatus = toStatus;
         this.eventType = eventType;
         this.detail = truncate(detail);
-        this.occurredAt = occurredAt;
+        // What the column keeps; see Order.placedAt.
+        this.occurredAt = occurredAt.truncatedTo(ChronoUnit.MICROS);
     }
 
     /**

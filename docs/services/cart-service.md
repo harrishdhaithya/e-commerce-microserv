@@ -264,9 +264,9 @@ belongs here too and arrives with Resilience4j in Phase 3.
 
 ### Known gaps
 
-- **A malformed product id gives the shopper a `500`.** The catalog answers a non-UUID id
-  with a `500`, which the cart cannot tell from an outage. The fix belongs in the catalog's
-  error handling.
+- **A malformed product id gives the shopper a `500`.** The catalog answers `400`, and the
+  cart treats every status but `200` and `404` as an outage. The cart should check the format
+  itself.
 - **A product withdrawn after validation can still be bought.** No check beforehand can
   prevent that; it belongs to checkout.
 

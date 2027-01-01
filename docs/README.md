@@ -34,17 +34,17 @@ Each contains responsibilities, database schema, API endpoints, and events.
 | [catalog-service](services/catalog-service.md) | 8082 | ✅ **Implemented** |
 | [inventory-service](services/inventory-service.md) | 8083 | ✅ **Implemented** |
 | [cart-service](services/cart-service.md) | 8084 | ✅ **Implemented** |
-| [order-service](services/order-service.md) | 8085 | 🟡 Domain, schema and service clients implemented; API and checkout planned |
+| [order-service](services/order-service.md) | 8085 | ✅ **Implemented**, synchronously. The saga is 🔵 Phase 3 |
 | [payment-service](services/payment-service.md) | 8086 | ✅ **Implemented** |
 | [notification-service](services/notification-service.md) | 8087 | 🔵 Planned — Phase 3 |
 
 ## Read this before trusting a document
 
-**Six services are complete today** — `api-gateway`, `catalog-service`,
-`customer-service`, `cart-service`, `inventory-service` and `payment-service`. Their
+**Seven services are complete today** — `api-gateway`, `catalog-service`, `customer-service`,
+`cart-service`, `inventory-service`, `payment-service` and `order-service`. Their
 documents describe code that runs, with schema, routes and endpoints taken from the
-actual migrations, configuration and controllers. `order-service` is partly built, and its
-document marks which sections are still design.
+actual migrations, configuration and controllers. `order-service` is
+built again in Phase 3, and its document marks that design as planned.
 
 `payment-service` additionally records where it **departs** from what its own
 specification demanded, and why — the amount cannot be re-derived from the order

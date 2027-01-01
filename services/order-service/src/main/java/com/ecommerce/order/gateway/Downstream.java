@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -194,17 +195,22 @@ class Downstream {
             return value;
         }
 
-        /** What the other service said, or a generic reason if that cannot be read. */
+        /** What the other service said, or for the log that it said nothing readable. */
         String message() {
+            return statedReason().orElse("no reason given by " + service);
+        }
+
+        /** What the other service said, for text a customer may see. */
+        Optional<String> statedReason() {
             try {
                 JsonNode message = json.readTree(body).path("message");
                 if (message.isTextual() && !message.textValue().isBlank()) {
-                    return message.textValue();
+                    return Optional.of(message.textValue());
                 }
             } catch (IOException e) {
                 // Not an ApiError. The status has already said what matters.
             }
-            return "no reason given by " + service;
+            return Optional.empty();
         }
 
         /**

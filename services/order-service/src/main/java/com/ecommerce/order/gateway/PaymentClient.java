@@ -44,7 +44,9 @@ public class PaymentClient {
                 "/api/payments/authorize",
                 new AuthorizeBody(orderId, customerId, amount, currency, "CARD", orderId + "-auth"));
         if (answer.is(402)) {
-            return new AuthorizationResult.Declined(answer.message());
+            // The customer sees this, so the fallback must not name a service.
+            return new AuthorizationResult.Declined(
+                    answer.statedReason().orElse("Payment declined"));
         }
         return new AuthorizationResult.Authorized(
                 answer.require(PaymentBody.class, PaymentBody::isAuthorized).id());

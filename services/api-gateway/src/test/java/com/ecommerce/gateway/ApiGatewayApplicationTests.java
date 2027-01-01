@@ -9,6 +9,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,6 +97,15 @@ class ApiGatewayApplicationTests {
                 .header("X-Correlation-Id", "trace-from-client")
                 .exchange()
                 .expectHeader().valueEquals("X-Correlation-Id", "trace-from-client");
+    }
+
+    /** Verified by breaking: without the length check the 37 characters come back. */
+    @Test
+    void replacesACorrelationIdTooLongForTheServicesToStore() {
+        client.get().uri("/api/customers/me")
+                .header("X-Correlation-Id", "x".repeat(37))
+                .exchange()
+                .expectHeader().value("X-Correlation-Id", id -> assertEquals(36, id.length()));
     }
 
     @Test

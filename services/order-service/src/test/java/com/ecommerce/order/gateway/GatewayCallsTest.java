@@ -177,7 +177,10 @@ class GatewayCallsTest extends GatewayTestBase {
                 new AuthorizationResult.Declined("Payment declined: insufficient_funds"));
     }
 
-    /** The status decides. Treating these as "unknown" would hide a plain refusal. */
+    /**
+     * The status decides. Treating these as "unknown" would hide a plain refusal. Only
+     * payment's reason reaches the customer, so only that one names no service.
+     */
     @ParameterizedTest
     @ValueSource(strings = {"", "<html>", "null", "[]", "{}", "{\"message\":null}", "{\"message\":\" \"}"})
     void aNoWithAnUnreadableBodyIsStillANo(String body) {
@@ -190,7 +193,7 @@ class GatewayCallsTest extends GatewayTestBase {
         assertThat(clients.inventory().reserve(ORDER_ID, "SKU-1", 2)).isEqualTo(
                 new ReservationResult.Refused("no reason given by inventory-service"));
         assertThat(authorize()).isEqualTo(
-                new AuthorizationResult.Declined("no reason given by payment-service"));
+                new AuthorizationResult.Declined("Payment declined"));
     }
 
     @Test
@@ -198,7 +201,7 @@ class GatewayCallsTest extends GatewayTestBase {
         PAYMENT.replyWith(PAYMENT.stallAfter(402));
 
         assertThat(authorize()).isEqualTo(
-                new AuthorizationResult.Declined("no reason given by payment-service"));
+                new AuthorizationResult.Declined("Payment declined"));
     }
 
     // --------------------------------------------------------- correlation id
@@ -231,7 +234,7 @@ class GatewayCallsTest extends GatewayTestBase {
                 ORDER_ID, "customer-1", new BigDecimal("358.0000"), "USD");
     }
 
-    /** Stands in for the checkout endpoint, which does not exist yet. */
+    /** Makes one call per request, where checkout makes several. */
     @RestController
     static class CallingController {
 

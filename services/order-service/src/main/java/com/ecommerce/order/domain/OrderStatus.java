@@ -22,9 +22,9 @@ public enum OrderStatus {
     /**
      * Payment authorized, reservation not yet committed.
      *
-     * <p>The one state with no failure exit. If committing the reservation fails from
-     * here the order is stuck, and that is a known gap: Phase 2 is meant to show the
-     * problem and Phase 3 to solve it.
+     * <p>The one state with no failure exit. In Phase 2 it is never committed: if anything
+     * fails from here, the whole order rolls back although it was paid for. Phase 3 saves
+     * each step, and will have to say what happens next.
      */
     PAID,
 

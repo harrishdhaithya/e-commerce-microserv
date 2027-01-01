@@ -34,6 +34,11 @@ spring:
               predicates:
                 - Path=/api/cart/**
 
+            - id: orders
+              uri: ${ORDER_SERVICE_URI:http://localhost:8085}
+              predicates:
+                - Path=/api/orders/**
+
             # /api/stock only. /api/reservations is deliberately NOT routed: those
             # endpoints are called by the checkout saga, and a client able to reserve
             # directly could hold inventory without ever placing an order.

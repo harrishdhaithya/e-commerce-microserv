@@ -12,7 +12,7 @@ import java.io.IOException;
 import java.util.UUID;
 
 /**
- * Accepts an inbound X-Correlation-Id or mints one, then puts it in the SLF4J MDC
+ * Accepts an inbound X-Correlation-Id, or mints one if it is missing or too long, then puts it in the SLF4J MDC
  * so every log line for this request carries it.
  *
  * <p>This is the cheap half of request tracing and it pays off the moment there is
@@ -23,6 +23,12 @@ public class CorrelationIdFilter extends OncePerRequestFilter implements Ordered
 
     public static final String HEADER = "X-Correlation-Id";
     public static final String MDC_KEY = "correlationId";
+
+    /**
+     * The length of a UUID, and of the columns that store these ids. A longer one failed the
+     * insert in payment-service, which reported it as a payment that already existed.
+     */
+    public static final int MAX_LENGTH = 36;
 
     @Override
     public int getOrder() {
@@ -35,7 +41,8 @@ public class CorrelationIdFilter extends OncePerRequestFilter implements Ordered
                                     HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
         String correlationId = request.getHeader(HEADER);
-        if (correlationId == null || correlationId.isBlank()) {
+        if (correlationId == null || correlationId.isBlank()
+                || correlationId.length() > MAX_LENGTH) {
             correlationId = UUID.randomUUID().toString();
         }
 

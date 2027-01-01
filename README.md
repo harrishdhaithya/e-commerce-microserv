@@ -10,15 +10,15 @@ distributed tracing) rather than database administration.
   · [catalog-service](docs/services/catalog-service.md)
   · [customer-service](docs/services/customer-service.md))
 
-**Status: Phases 0 and 1 complete; Phase 2 all but the last service.**
+**Status: Phases 0 and 1 complete; the Phase 2 backend is complete, its web pages are not.**
 `catalog-service` serves the catalog with public reads and `ADMIN`-only writes,
 `customer-service` handles profiles and addresses behind Keycloak, and the Angular SPA
 browses and signs in with OIDC. The whole stack runs under `docker compose` behind an
 API gateway, with `cart-service` handling anonymous and signed-in baskets,
 `inventory-service` holding stock under optimistic locking, and `payment-service`
 authorizing and capturing against a simulated gateway that can be made to decline or
-time out on demand. `order-service`, the last in Phase 2, has its domain, state machine,
-schema and clients for the other services; next is the **synchronous** checkout itself.
+time out on demand. `order-service` turns a cart into an order through **synchronous** calls
+to the others, and loses the order on purpose when one of them stops answering.
 
 ## Stack
 
@@ -168,7 +168,7 @@ while the service runs.
 ## Tests
 
 ```bash
-./mvnw test                                # backend: 663 tests, ~60s
+./mvnw test                                # backend: 751 tests, ~75s
 cd frontend && npm test -- --watch=false   # frontend: 15 tests, ~1s
 cd e2e && npm ci && npx playwright test         # end to end, needs the stack up
 ```
@@ -191,7 +191,7 @@ services/
   catalog-service/       Products, categories, search (8082)
   cart-service/          Shopping carts, anonymous or signed-in (8084)
   inventory-service/     Stock levels and reservations (8083)
-  order-service/         Order state machine and service clients; checkout next (8085)
+  order-service/         Checkout, order history and the order state machine (8085)
   payment-service/       Authorization and capture, simulated gateway (8086)
 frontend/                Angular workspace, plus nginx.conf for the container
 infra/                   docker compose stack and the Keycloak realm export
@@ -220,16 +220,15 @@ data/                    H2 files, git-ignored
 | [docs/services/](docs/services/) | One document per service: responsibilities, schema, API endpoints, events |
 | [PLAN.md](PLAN.md) | Why each decision was made, and the phase it lands in |
 
-Six services are implemented — `api-gateway`, `catalog-service`,
-`customer-service`, `cart-service`, `inventory-service` and `payment-service`. The
-`order-service` document is part as-built and part design, and marks which is which.
+Seven services are implemented — `api-gateway`, `catalog-service`, `customer-service`,
+`cart-service`, `inventory-service`, `payment-service` and `order-service`. The last one's
+document also holds the Phase 3 design, and marks it as such.
 `notification-service` is a design specification and says so at the top.
 
 ## What's next
 
-Checkout in `order-service`, wiring cart, inventory and payment together with
-**synchronous** calls. That step is deliberately fragile: a timeout mid-checkout leaves stock reserved
-and no order. Feeling it fail is what makes Phase 3's transactional outbox and saga
+The cart, checkout and order pages of the web client. Checkout itself works through the API
+and is deliberately fragile: a timeout halfway leaves stock reserved and no order. Feeling it fail is what makes Phase 3's transactional outbox and saga
 compensation read as necessary rather than ceremony. See PLAN.md §8.
 
 Then, **before** any Phase 3 work starts, measure the synchronous version — orders

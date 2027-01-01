@@ -41,14 +41,17 @@ two routes, which is the price of keeping service topology out of the public API
 | `products` | `/api/products/**` | catalog-service:8082 | `GET` public, else authenticated |
 | `categories` | `/api/categories/**` | catalog-service:8082 | `GET` public, else authenticated |
 | `customers` | `/api/customers/**` | customer-service:8081 | Authenticated |
+| `cart` | `/api/cart/**` | cart-service:8084 | Public; the cart identifies its owner |
+| `orders` | `/api/orders/**` | order-service:8085 | Authenticated |
+| `stock` | `/api/stock/**` | inventory-service:8083 | `GET` of one SKU and `POST /api/stock/availability` public, else authenticated |
+| `payments` | `/api/payments/**`, **`GET` only** | payment-service:8086 | Authenticated |
 | — | `/actuator/health`, `/actuator/info` | gateway's own | Public |
 | — | `/actuator/gateway/routes` | gateway's own | Authenticated — lists internal service addresses |
 
-**Planned as their services arrive:** `/api/cart/**` (8084), `/api/stock/**` and
-`/api/reservations/**` (8083), `/api/orders/**` (8085), `/api/payments/**` (8086),
-`/api/notifications/**` (8087).
+**Never routed:** `/api/reservations/**` and the payment writes. Only checkout may call them.
+`RouteTableTest` pins this. **Planned:** `/api/notifications/**` (8087).
 
-Targets come from `CATALOG_SERVICE_URI` and `CUSTOMER_SERVICE_URI`, defaulting to
+Each target comes from a variable such as `ORDER_SERVICE_URI`, defaulting to
 localhost so the same jar runs from an IDE without reconfiguration.
 
 Targets resolve by container DNS rather than a discovery server — see

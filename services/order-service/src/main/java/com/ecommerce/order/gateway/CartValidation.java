@@ -40,12 +40,18 @@ public record CartValidation(Boolean valid, List<Issue> issues, Cart cart) {
             PRICE_CHANGED,
             UNAVAILABLE
         }
+
+        /** Everything the customer is told about the change. */
+        private boolean isComplete() {
+            return productId != null && productName != null && type != null
+                    && (type != Type.PRICE_CHANGED || (oldPrice != null && newPrice != null));
+        }
     }
 
     boolean isComplete() {
         return valid != null
                 && issues != null
-                && issues.stream().allMatch(issue -> issue != null && issue.type() != null)
+                && issues.stream().allMatch(issue -> issue != null && issue.isComplete())
                 && cart != null
                 && cart.currency() != null
                 && cart.items() != null

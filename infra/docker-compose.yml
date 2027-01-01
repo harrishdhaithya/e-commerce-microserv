@@ -285,6 +285,40 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  order-service:
+    build:
+      context: ..
+      dockerfile: services/order-service/Dockerfile
+    container_name: ecommerce-order
+    ports:
+      - "8085:8085"
+    volumes:
+      - order-data:/app/data
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ecommerce
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
+      # This service also logs in as itself. localhost would be this container, and every
+      # checkout would fail at the first reservation.
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/token
+      CART_SERVICE_URI: http://cart-service:8084
+      CUSTOMER_SERVICE_URI: http://customer-service:8081
+      INVENTORY_SERVICE_URI: http://inventory-service:8083
+      PAYMENT_SERVICE_URI: http://payment-service:8086
+    depends_on:
+      # Keycloak only, for the signing keys. The neighbours are deliberately not listed:
+      # the service starts without them, and `docker compose stop payment-service` must
+      # leave it running.
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
   api-gateway:
     build:
       context: ..
@@ -300,6 +334,7 @@ services:
       CART_SERVICE_URI: http://cart-service:8084
       INVENTORY_SERVICE_URI: http://inventory-service:8083
       PAYMENT_SERVICE_URI: http://payment-service:8086
+      ORDER_SERVICE_URI: http://order-service:8085
       KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/ecommerce
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/ecommerce/protocol/openid-connect/certs
     depends_on:
@@ -314,6 +349,8 @@ services:
       inventory-service:
         condition: service_started
       payment-service:
+        condition: service_started
+      order-service:
         condition: service_started
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
@@ -357,3 +394,4 @@ volumes:
   catalog-data:
   customer-data:
   payment-data:
+  order-data:

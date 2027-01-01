@@ -10,7 +10,7 @@ import reactor.core.publisher.Mono;
 import java.util.UUID;
 
 /**
- * Mints a correlation ID at the edge if the caller did not supply one, and passes it
+ * Mints a correlation ID at the edge if the caller's is missing or too long, and passes it
  * downstream.
  *
  * <p>This is the reactive twin of common-web's servlet filter. The gateway is the
@@ -27,6 +27,9 @@ public class CorrelationIdWebFilter implements WebFilter, Ordered {
 
     public static final String HEADER = "X-Correlation-Id";
 
+    /** As in common-web's filter: replacing an id only there would split one request's trace. */
+    private static final int MAX_LENGTH = 36;
+
     @Override
     public int getOrder() {
         return Ordered.HIGHEST_PRECEDENCE;
@@ -35,7 +38,7 @@ public class CorrelationIdWebFilter implements WebFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String existing = exchange.getRequest().getHeaders().getFirst(HEADER);
-        String correlationId = (existing == null || existing.isBlank())
+        String correlationId = (existing == null || existing.isBlank() || existing.length() > MAX_LENGTH)
                 ? UUID.randomUUID().toString()
                 : existing;
 

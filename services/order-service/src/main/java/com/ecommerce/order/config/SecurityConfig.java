@@ -5,6 +5,7 @@ import com.ecommerce.common.web.CorrelationIdFilter;
 import com.ecommerce.order.domain.IllegalOrderTransitionException;
 import com.ecommerce.order.gateway.DownstreamRejectedException;
 import com.ecommerce.order.gateway.DownstreamUnavailableException;
+import com.ecommerce.order.service.CheckoutRefusedException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +23,8 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.time.Instant;
 
 /**
  * Nothing here is public: every order belongs to somebody, so everything beyond health,
@@ -53,7 +56,7 @@ public class SecurityConfig {
     }
 
     /**
-     * Order outcomes that are not faults, mapped to 409, and failed calls to other
+     * Order outcomes that are not faults, mapped to 409 and 422, and failed calls to other
      * services, mapped to 503 and 502.
      *
      * <p>Ordered ahead of {@code GlobalExceptionHandler}, whose catch-all would otherwise
@@ -84,6 +87,18 @@ public class SecurityConfig {
             return body(HttpStatus.CONFLICT,
                     "The order was modified concurrently; re-read it and retry if still needed",
                     request);
+        }
+
+        /** 422 — the cart, the address or the account has to change before this can be ordered. */
+        @ExceptionHandler(CheckoutRefusedException.class)
+        ResponseEntity<ApiError> checkoutRefused(CheckoutRefusedException ex,
+                                                 HttpServletRequest request) {
+            log.info("Checkout refused: {}", ex.getMessage());
+            HttpStatus status = HttpStatus.UNPROCESSABLE_ENTITY;
+            return ResponseEntity.status(status).body(
+                    new ApiError(Instant.now(), status.value(), status.getReasonPhrase(),
+                            ex.getMessage(), request.getRequestURI(),
+                            CorrelationIdFilter.current(request), ex.getViolations()));
         }
 
         /**

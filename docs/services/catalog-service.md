@@ -192,8 +192,7 @@ GET /api/products/a1b2c3d4-0005-4e5f-8a9b-000000000005
 ```
 
 - `404` if no product has that `public_id`
-- `500` if `{id}` is not a valid UUID. It should be a `400`, but nothing in `common-web`
-  handles the type mismatch, so the catch-all does
+- `400` if `{id}` is not a valid UUID
 
 Unlike the list endpoint this returns inactive products too, so an order history page
 can still resolve a discontinued item. **A `200` therefore does not mean "for sale".** A
@@ -289,12 +288,12 @@ Every error uses the shared `ApiError` from `common-web`:
 
 | Status | Cause |
 |---|---|
-| `400` | Unsupported `sort` field, `size` above 100, validation failure (`violations[]` names the field) |
+| `400` | Unsupported `sort` field, `size` above 100, malformed UUID, unreadable body, validation failure (`violations[]` names the field) |
 | `401` | Write attempted without a token |
 | `403` | Write attempted with a valid token lacking `ADMIN` |
 | `404` | Unknown product `public_id`, or unknown category slug on a write |
 | `409` | Duplicate SKU or slug; attempt to change an immutable key; category still in use |
-| `500` | Unexpected error, and today also a malformed UUID in the path. Message is deliberately generic — details go to the log against the `correlationId` |
+| `500` | Unexpected error. Message is deliberately generic — details go to the log against the `correlationId` |
 
 `correlationId` echoes an inbound `X-Correlation-Id` or is generated, appears in the
 `X-Correlation-Id` response header, and is attached to every log line for the request
